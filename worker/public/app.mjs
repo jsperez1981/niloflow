@@ -3,7 +3,7 @@ import { score } from './score.mjs';
 import { aplicar } from './rules.mjs';
 
 const $ = (id) => document.getElementById(id);
-const KEY = 'niloflow-teste-ia-v2';
+const KEY = 'niloflow-teste-ia-v3';
 let done = {};
 try { done = JSON.parse(localStorage.getItem(KEY)) || {}; } catch {}
 const total = MODELS.length * CASES.length;
@@ -62,10 +62,28 @@ async function run() {
 $('start').onclick = () => run();
 $('copy').onclick = async () => {
   const text = summary().map((x) => [
-    `${x.name}: ${x.ok} de ${x.rows.length} certas (${x.novas} nas 15 novas), inventou em ${x.inv}, ${x.ms} ms em média, tokens ${x.ent} entrada e ${x.sai} saída`,
+    `${x.name}: ${x.ok} de ${x.rows.length} certas (${x.novas} nas 15 inéditas), inventou em ${x.inv}, ${x.ms} ms em média, tokens ${x.ent} entrada e ${x.sai} saída`,
     ...x.rows.filter((r) => !r.s.ok).map((r) => `  ${line(r)}${r.r.json ? ` | ${JSON.stringify(r.r.json)}` : ` | ${r.r.raw ?? ''}`}`),
   ].join('\n')).join('\n\n') + `\n\n${$('status').textContent}`;
   try { await navigator.clipboard.writeText(text); $('copy-msg').textContent = 'Copiado.'; }
   catch { $('copy-msg').textContent = 'Não deu para copiar. Tire um print.'; }
 };
 render();
+
+// Bloco 3: chama cada tamanho 10 vezes. O tempo de processamento aparece no painel da Cloudflare.
+$('cpu').onclick = async () => {
+  $('cpu').disabled = true;
+  const linhas = [];
+  for (const nome of ['abertos', '60dias', 'ano']) {
+    let ok = 0, lidos = '?';
+    for (let i = 0; i < 10; i++) {
+      $('cpu-msg').textContent = `Medindo ${nome}, ${i + 1} de 10`;
+      try { const r = await fetch(`/api/revisao-${nome}`, { method: 'POST' }); if (r.ok) { ok++; lidos = (await r.json()).lidos; } } catch {}
+      await new Promise((f) => setTimeout(f, 300));
+    }
+    linhas.push(`${nome}: ${ok} de 10 funcionaram, ${lidos} registros`);
+    $('cpu-out').textContent = linhas.join('\n');
+  }
+  $('cpu-msg').textContent = 'Terminou. Agora veja o tempo no painel da Cloudflare.';
+  $('cpu').disabled = false;
+};

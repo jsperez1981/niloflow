@@ -3,15 +3,13 @@ export const TODAY = '2026-12-16';
 
 export const MODELS = [
   { id: '@cf/google/gemma-4-26b-a4b-it', name: 'Gemma 4 26B', limit: 'max_completion_tokens', extra: { chat_template_kwargs: { enable_thinking: false } } },
-  { id: '@cf/zai-org/glm-4.7-flash', name: 'GLM 4.7 Flash', limit: 'max_completion_tokens', extra: { chat_template_kwargs: { enable_thinking: false } } },
-  { id: '@cf/openai/gpt-oss-20b', name: 'GPT-OSS 20B', limit: 'max_tokens' },
 ];
 
 const item = (tipo, campos = {}) => ({ tipo, ...campos });
 const c = (frase, itens, falta = []) => ({ frase, itens: [].concat(itens), falta });
 
-// Da 31 em diante são frases novas, escritas depois das regras e antes de qualquer resposta.
-export const NEW_FROM = 30;
+// Da 46 em diante são frases inéditas, escritas antes de qualquer resposta do modelo a elas.
+export const NEW_FROM = 45;
 
 // Campo ausente aqui = deve vir vazio. null em "data" = não conferir (a frase permite mais de uma leitura).
 export const CASES = [
@@ -64,4 +62,19 @@ export const CASES = [
   c('Desmarcar o veterinário', item('cancelar'), ['item']),
   c('Quero reformar o quarto aos poucos, começando pela pintura', item('projeto')),
   c('Ideia para o trabalho: um resumo semanal mais curto', item('ideia')),
+  c('Lavar o carro todo mês no dia 15', item('tarefa', { data: '2027-01-15', recorrencia: 'mensal' })),
+  c('Caminhar todo dia de manhã', item('objetivo', { data: null, recorrencia: 'diaria' })),
+  c('Reunião de condomínio quarta que vem às 19h30', item('compromisso', { data: '2026-12-23', horas: ['19:30'] }), ['duracao']),
+  c('Devolver o livro na biblioteca depois de amanhã', item('tarefa', { data: '2026-12-18' })),
+  c('Cabeleireiro segunda, não, sexta às 9 da manhã, 50 minutos', item('compromisso', { data: '2026-12-18', horas: ['09:00'], duracao_min: 50 })),
+  c('Passar na farmácia hoje', item('tarefa', { data: '2026-12-16' })),
+  c('Oficina às 5', item('compromisso'), ['data', 'hora']),
+  c('Levar minha esposa ao aeroporto dia 2 às 6 da manhã', item('compromisso', { data: '2027-01-02', horas: ['06:00'], familia: true }), ['duracao']),
+  c('Pagar 80 reais da lavanderia até sexta', item('tarefa', { data: '2026-12-18', valor: 80 })),
+  c('Sem pressa, trocar a lâmpada da varanda', item('tarefa')),
+  c('Aula de violão toda segunda às 18h', item('compromisso', { data: null, horas: ['18:00'], recorrencia: 'semanal', dias_semana: ['seg'] })),
+  c('Falar com ela sobre aquilo', item('tarefa'), ['assunto']),
+  c('Montar um plano para trocar os móveis da sala, por partes', item('projeto')),
+  c('Talvez valha a pena criar um caderno de receitas', item('ideia')),
+  c('Desmarca a oficina de amanhã', item('cancelar', { data: null }), ['item']),
 ];

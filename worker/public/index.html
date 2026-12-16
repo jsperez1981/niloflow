@@ -16,21 +16,27 @@ button.second{background:#574680;color:#F4F0FB}button:disabled{opacity:.5}
 :focus-visible{outline:3px solid #FFC45E;outline-offset:2px}
 table{width:100%;border-collapse:collapse}th,td{padding:10px 8px 10px 0;border-bottom:1px solid #43365F;text-align:left}
 th{font-weight:500;color:#C0B5D4}progress{width:100%;margin-top:14px;accent-color:#CDBDFF}
-li{margin-bottom:10px;overflow-wrap:anywhere}ul{padding-left:20px}
+li{margin-bottom:10px;overflow-wrap:anywhere}ul{padding-left:20px}pre{white-space:pre-wrap;font:inherit;margin:0}h3{font-size:17px}
 </style>
 </head>
 <body>
 <main>
-<h1>Teste da IA do Niloflow</h1>
-<p class="muted">Três modelos leem as mesmas 45 frases inventadas. Deixe esta página aberta até terminar. Se parar, ela continua de onde estava.</p>
+<h1>Testes do Niloflow</h1>
+<p class="muted">O Gemma 4 lê 60 frases inventadas, 15 delas inéditas. Deixe esta página aberta até terminar. Se parar, ela continua de onde estava.</p>
+<h2>1. Confirmar o Gemma</h2>
 <button id="start">Começar o teste</button>
-<progress id="bar" max="135" value="0" aria-label="Andamento"></progress>
+<progress id="bar" max="60" value="0" aria-label="Andamento"></progress>
 <p id="status" role="status"></p>
-<table><thead><tr><th>Modelo</th><th>Certas</th><th>Novas (de 15)</th><th>Inventou</th><th>Tempo médio</th></tr></thead><tbody id="sum"></tbody></table>
+<table><thead><tr><th>Modelo</th><th>Certas</th><th>Inéditas (de 15)</th><th>Inventou</th><th>Tempo médio</th></tr></thead><tbody id="sum"></tbody></table>
 <button class="second" id="copy">Copiar resultado</button>
 <p id="copy-msg" class="muted" role="status"></p>
-<h2>O que saiu diferente</h2>
+<h3>O que saiu diferente</h3>
 <ul id="diff"></ul>
+<h2>2. Medir a revisão automática</h2>
+<p class="muted">Lê um ano de registros inventados em três tamanhos, 10 vezes cada.</p>
+<button id="cpu">Medir a revisão</button>
+<p id="cpu-msg" role="status"></p>
+<pre id="cpu-out"></pre>
 </main>
 <script type="module" src="app.mjs"></script>
 </body>

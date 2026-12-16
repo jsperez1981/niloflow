@@ -1,3 +1,4 @@
+import { revisar } from './revisao.mjs';
 import { CASES, MODELS, TODAY } from '../public/cases.mjs';
 
 const DIAS = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
@@ -22,8 +23,8 @@ Responda somente com um JSON neste formato:
 {"itens":[{"tipo":"","titulo":"","data":null,"horas":[],"duracao_min":null,"prioridade":null,"recorrencia":null,"dias_semana":[],"valor":null,"familia":false,"surpresa":false}],"falta":[]}
 
 Regras:
-- tipo: compromisso (encontro, consulta, reunião ou atividade com hora marcada), tarefa (algo a fazer), lembrete (algo a lembrar), projeto (algo grande em etapas), ideia (pensamento ou melhoria sem compromisso de fazer), objetivo (hábito ou meta contínua), cancelar (pedido para cancelar algo que já existe).
-- Um item por ação. "Comprar A e ligar para B" são dois itens, na ordem da frase.
+- tipo: compromisso (encontro, consulta, reunião ou atividade com hora marcada), tarefa (algo a fazer, mesmo que se repita, como pagar, limpar ou trocar), lembrete (algo a lembrar), projeto (algo grande em etapas), ideia (pensamento ou melhoria sem compromisso de fazer), objetivo (hábito pessoal ou aprendizado para manter ao longo do tempo, como estudar ou se exercitar), cancelar (pedido para cancelar algo que já existe).
+- Um item por ação. "Comprar A e ligar para B" são dois itens, na ordem da frase. As etapas de um projeto não viram itens separados.
 - Aniversário e data comemorativa são lembrete. Levar ou buscar alguém ou algo com hora marcada é compromisso.
 - data: AAAA-MM-DD, nunca no passado. Mês que já passou neste ano é do ano que vem. "Dia N" é a próxima vez que esse dia do mês acontece. Com "até", é o último dia do prazo. Com "antes de", é o dia anterior. Semana, mês ou ano sem dia certo: null.
 - Se a pessoa se corrigir na frase, vale a última versão.
@@ -46,13 +47,25 @@ export function parse(out) {
   try { return { json: JSON.parse(raw.slice(a, b + 1)), raw }; } catch { return { json: null, raw }; }
 }
 
+// Três tamanhos de arquivo, para ver quanto a revisão pode ler dentro do limite gratuito.
+const CENARIOS = { abertos: 'abertos', '60dias': '60dias', ano: 'ano' };
+
 const reply = (body, status = 200) => Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
 
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (url.pathname !== '/api/run') return new Response('Não encontrado', { status: 404 });
+    const revisao = url.pathname.match(/^\/api\/revisao-(\w+)$/);
+    if (url.pathname !== '/api/run' && !revisao) return new Response('Não encontrado', { status: 404 });
     if (request.method !== 'POST' || request.headers.get('origin') !== url.origin) return reply({ erro: 'Pedido recusado' }, 403);
+    if (revisao) {
+      const nome = Object.hasOwn(CENARIOS, revisao[1]) && CENARIOS[revisao[1]];
+      if (!nome) return reply({ erro: 'Cenário inválido' }, 400);
+      const { registros } = await (await env.ASSETS.fetch(`https://assets.local/dados/${nome}.json`)).json();
+      const painel = revisar(registros, TODAY);
+      // Serializa o painel inteiro, como no uso real, mas devolve só o resumo.
+      return reply({ lidos: registros.length, tamanho_painel: JSON.stringify(painel).length, conflitos: painel.conflitos.length });
+    }
     // Só números de uma lista fixa: ninguém usa esta página para mandar texto próprio à IA.
     const m = MODELS[Number(url.searchParams.get('m'))];
     const k = CASES[Number(url.searchParams.get('i'))];
