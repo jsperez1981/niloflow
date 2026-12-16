@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Niloflow: teste do Google</title>
+<style>
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:#241B38;color:#F4F0FB;font:17px/1.45 -apple-system,system-ui,sans-serif}
+main{max-width:600px;margin:0 auto;padding:32px 20px 48px}
+h1{margin:0 0 6px;font-size:27px}h2{margin:32px 0 8px;font-size:20px}p{margin:0 0 12px}.muted{color:#C0B5D4}
+button,a.b{display:flex;align-items:center;justify-content:center;width:100%;min-height:50px;margin-top:10px;border:0;border-radius:12px;background:#FFC45E;color:#241B38;font-family:inherit;font-size:17px;font-weight:600;text-decoration:none}
+button.s{background:#574680;color:#F4F0FB}button:disabled{opacity:.5}:focus-visible{outline:3px solid #FFC45E;outline-offset:2px}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;margin:12px 0 0}ul{padding-left:20px}li{margin-bottom:8px}
+</style>
+</head>
+<body>
+<main>
+<h1>Teste do Google</h1>
+<p id="msg" role="status">Verificando</p>
+<a class="b" id="entrar" href="/google/entrar" hidden>Conectar ao Google</a>
+<div id="acoes" hidden>
+<h2>Testes</h2>
+<p class="muted">Rode na ordem. O evento de teste é criado e apagado na sua agenda pessoal. O Family só é lido.</p>
+<button data-a="drive">1. Testar o Drive</button>
+<button data-a="agenda">2. Testar a agenda</button>
+<button data-a="revisao">3. Rodar a revisão agora</button>
+<pre id="out"></pre>
+<button class="s" id="copy">Copiar resultado</button>
+<h2>Revisões feitas</h2>
+<ul id="rev"></ul>
+<button class="s" data-a="sair">Desconectar do Google</button>
+</div>
+</main>
+<script type="module" src="app.mjs"></script>
+</body>
+</html>

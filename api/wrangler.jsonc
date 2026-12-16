@@ -1,0 +1,14 @@
+{
+  // Liga o Niloflow ao Google. Nesta etapa só usa registros inventados.
+  "name": "niloflow-api",
+  "main": "src/index.mjs",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": { "directory": "./public" },
+  // Guarda só a autorização do Google, criptografada, e a hora das últimas revisões.
+  "kv_namespaces": [{ "binding": "COFRE" }],
+  // Em UTC: 02:55 é 23:55 em São Paulo. A outra roda a cada 3 horas.
+  "triggers": { "crons": ["55 2 * * *", "0 */3 * * *"] },
+  "observability": { "enabled": true }
+}
