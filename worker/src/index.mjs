@@ -1,3 +1,4 @@
+import { gemini } from './gemini.mjs';
 import { revisar } from './revisao.mjs';
 import { CASES, MODELS, TODAY } from '../public/cases.mjs';
 
@@ -71,6 +72,16 @@ export default {
     const k = CASES[Number(url.searchParams.get('i'))];
     if (!m || !k) return reply({ erro: 'Frase ou modelo inválido' }, 400);
     const start = Date.now();
+    if (m.gemini) {
+      if (!env.GEMINI_KEY) return reply({ erro: 'Falta guardar o segredo GEMINI_KEY na Cloudflare' }, 503);
+      try {
+        const g = await gemini(m, prompt(TODAY), k.frase, env.GEMINI_KEY);
+        if (g.limite) return reply(g, 429);
+        if (g.erro) return reply(g, 502);
+        const { json, raw } = parse({ response: g.texto });
+        return reply({ json, raw: json ? undefined : raw.slice(0, 600), ms: Date.now() - start, uso: g.uso, padrao: g.padrao || undefined });
+      } catch { return reply({ erro: 'Sem resposta do Gemini', tentar: true }, 502); }
+    }
     try {
       const out = await env.AI.run(m.id, {
         messages: [{ role: 'system', content: prompt(TODAY) }, { role: 'user', content: k.frase }],

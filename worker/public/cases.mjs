@@ -3,6 +3,8 @@ export const TODAY = '2026-12-16';
 
 export const MODELS = [
   { id: '@cf/google/gemma-4-26b-a4b-it', name: 'Gemma 4 26B', limit: 'max_completion_tokens', extra: { chat_template_kwargs: { enable_thinking: false } } },
+  { id: 'gemini-3.5-flash-lite', name: 'Gemini 3.5 Flash-Lite grátis', gemini: true, pensar: 'minimal' },
+  { id: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash grátis', gemini: true, pensar: 'low' },
 ];
 
 const item = (tipo, campos = {}) => ({ tipo, ...campos });

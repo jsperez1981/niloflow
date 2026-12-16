@@ -20,8 +20,11 @@ function summary() {
 
 const line = (x) => `#${x.i + 1} "${x.k.frase}": ${[...x.s.erros, ...x.s.invencoes.map((v) => `inventou ${v}`)].join('; ')}`;
 
+const feitas = (m) => CASES.filter((_, i) => has(m, i)).length;
+let rodando = false;
 function render() {
   const s = summary();
+  $('bar').max = total;
   $('bar').value = Object.keys(done).length;
   $('sum').replaceChildren(...s.map((x) => {
     const tr = document.createElement('tr');
@@ -33,36 +36,54 @@ function render() {
   $('diff').replaceChildren(...s.flatMap((x) => x.rows.filter((r) => !r.s.ok).map((r) => {
     const li = document.createElement('li'); li.textContent = `${x.name} ${line(r)}`; return li;
   })));
-  $('start').textContent = Object.keys(done).length >= total ? 'Teste concluído' : Object.keys(done).length ? 'Continuar o teste' : 'Começar o teste';
-  $('start').disabled = Object.keys(done).length >= total;
+  $('botoes').replaceChildren(...MODELS.map((x, m) => {
+    const b = document.createElement('button'), n = feitas(m);
+    b.textContent = n >= CASES.length ? `${x.name}: concluído` : n ? `Continuar ${x.name} (${n} de ${CASES.length})` : `Testar ${x.name}`;
+    b.disabled = rodando || n >= CASES.length;
+    if (!x.gemini) b.className = 'second';
+    b.onclick = () => run(m);
+    return b;
+  }));
 }
 
-async function run() {
-  $('start').disabled = true;
-  for (let i = 0; i < CASES.length; i++) for (let m = 0; m < MODELS.length; m++) {
+const dormir = (s) => new Promise((f) => setTimeout(f, s * 1000));
+async function run(m) {
+  rodando = true;
+  render();
+  $('status').textContent = await rodar(m).catch((e) => `Parou: ${e.message}. O que já foi feito está salvo.`);
+  rodando = false;
+  render();
+}
+async function rodar(m) {
+  const nome = MODELS[m].name;
+  for (let i = 0; i < CASES.length; i++) {
     if (has(m, i)) continue;
-    $('status').textContent = `${MODELS[m].name}, frase ${i + 1} de ${CASES.length}`;
     let data;
-    for (let t = 0; t < 2 && !data?.ms; t++) {
+    for (let t = 0, esperas = 0; t < 3;) {
+      $('status').textContent = `${nome}, frase ${i + 1} de ${CASES.length}`;
       try { data = await (await fetch(`/api/run?m=${m}&i=${i}`, { method: 'POST' })).json(); }
-      catch (e) { data = { erro: e.message }; }
+      catch { data = { erro: 'sem conexão', tentar: true }; }
+      if (data.limite?.dia) return `${nome} chegou ao limite grátis do dia na frase ${i + 1}. O que já foi feito está salvo. Continue amanhã, depois das 5h.`;
+      if (data.limite) {
+        if (++esperas > 5) return `${nome} continua no limite na frase ${i + 1}. O que já foi feito está salvo. Tente mais tarde.`;
+        for (let s = data.limite.esperar; s > 0; s--) { $('status').textContent = `Limite por minuto do Gemini. Continuo em ${s} s`; await dormir(1); }
+        continue;
+      }
+      if (!data.erro || (MODELS[m].gemini && !data.tentar)) break;
+      t++;
+      await dormir(2);
     }
-    if (data.erro) {
-      render();
-      $('status').textContent = `Parou em ${MODELS[m].name}, frase ${i + 1}: ${data.erro}. O que já foi feito está salvo.`;
-      return;
-    }
+    if (data.erro) return `Parou em ${nome}, frase ${i + 1}: ${data.erro}. O que já foi feito está salvo.`;
     done[`${m}-${i}`] = data;
     try { localStorage.setItem(KEY, JSON.stringify(done)); } catch {}
     render();
   }
-  $('status').textContent = 'Terminou. Toque em Copiar resultado e cole na conversa com o Claude.';
+  return `${nome} terminou. Toque em Copiar resultado e cole na conversa com o Claude.`;
 }
 
-$('start').onclick = () => run();
 $('copy').onclick = async () => {
-  const text = summary().map((x) => [
-    `${x.name}: ${x.ok} de ${x.rows.length} certas (${x.novas} nas 11 suas), inventou em ${x.inv}, ${x.ms} ms em média, tokens ${x.ent} entrada e ${x.sai} saída`,
+  const text = summary().filter((x) => x.rows.length).map((x) => [
+    `${x.name}: ${x.ok} de ${x.rows.length} certas (${x.novas} nas 11 suas), inventou em ${x.inv}, ${x.ms} ms em média, tokens ${x.ent} entrada e ${x.sai} saída${x.rows.some((r) => r.r.padrao) ? ', ajustes padrão do modelo' : ''}`,
     ...x.rows.filter((r) => !r.s.ok).map((r) => `  ${line(r)}${r.r.json ? ` | ${JSON.stringify(r.r.json)}` : ` | ${r.r.raw ?? ''}`}`),
   ].join('\n')).join('\n\n') + `\n\n${$('status').textContent}`;
   try { await navigator.clipboard.writeText(text); $('copy-msg').textContent = 'Copiado.'; }
