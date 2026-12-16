@@ -62,7 +62,7 @@ async function run() {
 $('start').onclick = () => run();
 $('copy').onclick = async () => {
   const text = summary().map((x) => [
-    `${x.name}: ${x.ok} de ${x.rows.length} certas (${x.novas} nas 15 inéditas), inventou em ${x.inv}, ${x.ms} ms em média, tokens ${x.ent} entrada e ${x.sai} saída`,
+    `${x.name}: ${x.ok} de ${x.rows.length} certas (${x.novas} nas 11 suas), inventou em ${x.inv}, ${x.ms} ms em média, tokens ${x.ent} entrada e ${x.sai} saída`,
     ...x.rows.filter((r) => !r.s.ok).map((r) => `  ${line(r)}${r.r.json ? ` | ${JSON.stringify(r.r.json)}` : ` | ${r.r.raw ?? ''}`}`),
   ].join('\n')).join('\n\n') + `\n\n${$('status').textContent}`;
   try { await navigator.clipboard.writeText(text); $('copy-msg').textContent = 'Copiado.'; }

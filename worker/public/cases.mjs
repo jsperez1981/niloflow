@@ -8,8 +8,8 @@ export const MODELS = [
 const item = (tipo, campos = {}) => ({ tipo, ...campos });
 const c = (frase, itens, falta = []) => ({ frase, itens: [].concat(itens), falta });
 
-// Da 46 em diante são frases inéditas, escritas antes de qualquer resposta do modelo a elas.
-export const NEW_FROM = 45;
+// Da 61 em diante são frases do usuário, como ele escreveu, com nomes e valor trocados. Gabarito aprovado antes do teste.
+export const NEW_FROM = 60;
 
 // Campo ausente aqui = deve vir vazio. null em "data" = não conferir (a frase permite mais de uma leitura).
 export const CASES = [
@@ -77,4 +77,15 @@ export const CASES = [
   c('Montar um plano para trocar os móveis da sala, por partes', item('projeto')),
   c('Talvez valha a pena criar um caderno de receitas', item('ideia')),
   c('Desmarca a oficina de amanhã', item('cancelar', { data: null }), ['item']),
+  c('Comprar presente para Júlia', item('tarefa')),
+  c('Fazer apresentação para o comite no trabalho', item('tarefa')),
+  c('Consertar o banheiro que esta vazando', item('tarefa')),
+  c('Lavar a louça no final da tarde todo dia', item('tarefa', { data: null, recorrencia: 'diaria' })),
+  c('Jogo do fluminense as 21 horas', item('compromisso', { horas: ['21:00'] }), ['data']),
+  c('comprar limpeza da Rosa amanha', item('tarefa', { data: '2026-12-17' })),
+  c('Comprar o cartão presente para renata ate dia 22 as 0:00', item('tarefa', { data: '2026-12-22', horas: ['00:00'] })),
+  c('pagar o carro dia 22 no valor de R$ 1.250,00', item('tarefa', { data: '2026-12-22', valor: 1250 })),
+  c('Reservar valor do IPVa para final de janeiro', item('tarefa', { data: '2027-01-31' })),
+  c('Sincronizar o app de treino com o fat secrets', item('tarefa')),
+  c('Fazer um unico aplicativo de finanças e organizador pessoal', item('projeto')),
 ];
