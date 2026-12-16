@@ -1,0 +1,10 @@
+{
+  "name": "Niloflow teste",
+  "short_name": "Niloflow teste",
+  "lang": "pt-BR",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#241B38",
+  "theme_color": "#241B38"
+}
