@@ -3,9 +3,9 @@ import * as banco from './dados.mjs';
 import { entender } from './entender.mjs';
 import { abertos, chaveConflito, conflitos, dinheiro, doGrupo, faltaDepois, GRUPOS, oQueMudou, pendencias, pergunta, planoDoDia, PRIORIDADES, QUEM, repeteTexto, REPETE, responder, TIPOS } from './regras.mjs';
 import { agora, dataCurta, dataLonga, duracaoTexto, hoje, horaDe, minutos, SEMANA, somar } from './tempo.mjs';
-import { ouvir } from './voz.mjs';
+import { fecharMicrofone, ouvir } from './voz.mjs';
 
-const VERSAO = '0.2';
+const VERSAO = '0.3';
 const tela = document.getElementById('tela'), caixaAviso = document.getElementById('aviso'), dialogo = document.getElementById('pergunta');
 let itens = [], pararVoz = null, todasPendencias = false;
 
@@ -159,12 +159,17 @@ function telaNovo() {
   const rotuloMic = el('span', {}, 'Falar'), mic = bt('', 'lilas largo', () => {
     if (pararVoz) { rotuloMic.textContent = 'Terminando'; pararVoz(); return; }
     salvar.disabled = true;
-    const volta = (t) => {
-      pararVoz = null; rotuloMic.textContent = 'Falar'; mic.setAttribute('aria-pressed', 'false'); salvar.disabled = false;
+    const volta = async (t, falhou) => {
+      pararVoz = null; mic.setAttribute('aria-pressed', 'false'); salvar.disabled = false;
       if (t) { const antes = campo.value.trim(); campo.value = antes ? `${antes} ${t}` : t; porVoz = true; rascunho.gravar(campo.value); }
+      if (falhou) avisar('O microfone não respondeu.', 'Recarregar', () => location.reload());
+      // Um ditado por vez: o próximo só é liberado com o microfone fechado.
+      mic.disabled = true; rotuloMic.textContent = 'Fechando o microfone';
+      await fecharMicrofone(renovarEndereco);
+      mic.disabled = false; rotuloMic.textContent = 'Falar';
     };
-    pararVoz = ouvir((t) => { andamento.textContent = t; }, volta);
-    if (pararVoz) { rotuloMic.textContent = 'Parar'; mic.setAttribute('aria-pressed', 'true'); } else volta('');
+    pararVoz = ouvir((t) => { andamento.textContent = t; }, volta, renovarEndereco);
+    if (pararVoz) { rotuloMic.textContent = 'Parar'; mic.setAttribute('aria-pressed', 'true'); } else salvar.disabled = false;
   }, { 'aria-pressed': 'false' });
   mic.append(icone(MIC), rotuloMic);
   const salvar = bt('Salvar registro', 'ambar largo', async () => {
@@ -300,7 +305,20 @@ async function desenhar(trocou) {
   caixaAviso.classList.toggle('alto', naInicial());
   if (trocou === true) { scrollTo(0, 0); tela.querySelector('h1')?.focus({ preventScroll: true }); }
 }
+
+// Sai do endereço da tela e volta, sem redesenhar e sem criar passo no "voltar".
+let renovando = false;
+async function renovarEndereco() {
+  if (renovando || location.hash !== '#/novo') return;
+  renovando = true;
+  const trocar = (h) => new Promise((f) => { const t = setTimeout(f, 500); addEventListener('hashchange', () => { clearTimeout(t); f(); }, { once: true }); location.replace(h); });
+  await trocar('#/pausa');
+  if (location.hash === '#/pausa') await trocar('#/novo');
+  renovando = false;
+}
+
 addEventListener('hashchange', () => {
+  if (renovando && ['#/pausa', '#/novo'].includes(location.hash)) return;
   const velho = caixaAviso.querySelector('.passa');
   if (velho && Date.now() - velho.dataset.em > 400) velho.remove();
   pararVoz?.(true); pararVoz = null; if (dialogo.open) dialogo.close(); todasPendencias = false; desenhar(true); });

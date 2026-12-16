@@ -46,13 +46,15 @@ function lerRepeticao(l, hoje) {
 const noMes = (d, m, h) => { const [a, mh, dh] = h.split('-').map(Number); const y = m + 1 < mh || (m + 1 === mh && d < dh) ? a + 1 : a; return d >= 1 && d <= ultimoDia(y, m) ? iso(Date.UTC(y, m, d)) : null; };
 const proximoDia = (d, h) => { const [a, m, dh] = h.split('-').map(Number); for (let i = d >= dh ? 0 : 1; i < 13; i++) { const x = new Date(Date.UTC(a, m - 1 + i, 1)); if (d >= 1 && d <= ultimoDia(x.getUTCFullYear(), x.getUTCMonth())) return iso(Date.UTC(x.getUTCFullYear(), x.getUTCMonth(), d)); } return null; };
 
-const DEPOIS = `(?= *(?:$|[,.;:!?#)]|(?:e|da|de|do|no|na|em|com|para|pra|por|ate|hoje|amanha|depois|dia|nao|quer|sem|${dias})\\b))`;
-const H = `(?:(\\d{1,2})(?: ?[:h] ?(\\d{2})(?:min)?| ?h(?:oras?|s)?\\b| horas?\\b)?|(${nums})(?: horas?)?(?: e (meia|quinze|vinte|trinta|quarenta(?: e cinco)?))?|(meio[ -]dia(?: e meia)?)|(meia[ -]noite))(?:,? (?:da|de) (manha|tarde|noite|madrugada))?`;
+// No ditado não há vírgula: "às 20:30 meia hora". E nunca aceita a hora cortada no meio, "20" de "20:30".
+const DEPOIS = `(?! ?[:h]? ?\\d{2}(?! ?(?:min|h|:))\\b)(?= *(?:$|[,.;:!?#)]|meia[ -]hora|m\\b|(?:\\d{1,3}|${nums}) ?(?:min|m\\b|h\\b|horas?\\b)|(?:e|da|de|do|no|na|em|com|para|pra|por|ate|hoje|amanha|depois|dia|nao|quer|sem|${dias})\\b))`;
+const H = `(?:(\\d{1,2})(?: ?[:h] ?(\\d{2})(?: ?min|m\\b)?| e (\\d{2}|meia|quinze|vinte|trinta|quarenta)\\b| ?h(?:oras?|s)?\\b| horas?\\b)?|(${nums})(?: horas?)?(?: e (meia|quinze|vinte|trinta|quarenta(?: e cinco)?))?|(meio[ -]dia(?: e meia)?)|(meia[ -]noite))(?:,? (?:da|de) (manha|tarde|noite|madrugada))?`;
 const ZERO = { meia: 30, quinze: 15, vinte: 20, trinta: 30, quarenta: 40, 'quarenta e cinco': 45 };
 
 // { hora, vaga }: vaga quando "às 3" pode ser de madrugada ou da tarde.
 function montarHora(g) {
-  const [d, min, nome, extra, meioDia, meiaNoite, periodo] = g;
+  const [d, minA, minB, nome, extra, meioDia, meiaNoite, periodo] = g;
+  const min = minA ?? (minB && String(ZERO[minB] ?? minB));
   if (meioDia) return { hora: meioDia.includes('meia') ? '12:30' : '12:00' };
   if (meiaNoite) return { hora: '00:00' };
   let h = d !== undefined ? Number(d) : NUM[nome];
@@ -68,15 +70,15 @@ function lerHoras(l) {
   const achadas = [];
   let fim = null;
   l.tirar(new RegExp(`\\b(?:das?|do) ${H},? (?:as?|ate as?|ate o|ao) ${H}${DEPOIS}`), (...m) => {
-    const a = montarHora(m.slice(1, 8)), b = montarHora(m.slice(8, 15));
+    const a = montarHora(m.slice(1, 9)), b = montarHora(m.slice(9, 17));
     if (!a || !b) return false;
     // "Das duas às quatro da tarde": o período vale para os dois.
-    if (m[14] && !m[7] && a.vaga && minutos(a.vaga[1]) < minutos(b.hora)) { a.hora = a.vaga[1]; a.vaga = null; }
+    if (m[16] && !m[8] && a.vaga && minutos(a.vaga[1]) < minutos(b.hora)) { a.hora = a.vaga[1]; a.vaga = null; }
     if (minutos(b.hora) <= minutos(a.hora) && b.vaga) { b.hora = b.vaga[1]; b.vaga = null; }
     achadas.push(a); fim = b.hora;
   });
-  l.tirar(new RegExp(`(?:,? ?\\b(?:la )?(?:pelas?|as|a partir das?|por volta das?)|(?<=^|[ ,])(?:ao|a)(?= meio| meia)) ${H}${DEPOIS}`, 'g'), (...m) => { const h = montarHora(m.slice(1, 8)); if (!h) return false; achadas.push(h); });
-  l.tirar(/(?<![\d:.,])(\d{1,2})(?::(\d{2})|h(\d{2})?(?:min)?)(?![\d:])(?:,? (?:da|de) (manha|tarde|noite|madrugada))?/g, (_, d, a, b, p) => { const h = montarHora([d, a ?? b, undefined, undefined, undefined, undefined, p]); if (!h) return false; achadas.push(h); });
+  l.tirar(new RegExp(`(?:,? ?\\b(?:la )?(?:pelas?|as|a partir das?|por volta das?)|(?<=^|[ ,])(?:ao|a)(?= meio| meia)) ${H}${DEPOIS}`, 'g'), (...m) => { const h = montarHora(m.slice(1, 9)); if (!h) return false; achadas.push(h); });
+  l.tirar(/(?<![\d:.,])(\d{1,2})(?::(\d{2})|h(\d{2})?(?: ?min\b|m\b)?)(?![\d:])(?:,? (?:da|de) (manha|tarde|noite|madrugada))?/g, (_, d, a, b, p) => { const h = montarHora([d, a ?? b, undefined, undefined, undefined, undefined, undefined, p]); if (!h) return false; achadas.push(h); });
   return { achadas, fim };
 }
 
@@ -85,7 +87,7 @@ function lerDuracao(l) {
   const antes = '(?:,? ?\\b(?:por|dura(?:ndo)?|durante|leva|com|de|umas?|uns|cerca de|duracao de)(?: umas?| uns| cerca de)? )?';
   const soma = (v) => { if (d !== null) return false; d = v; };
   l.tirar(new RegExp(`${antes}\\b(\\d{1,2}|${nums}) horas?(?: e (meia|\\d{1,2}|quinze|vinte|trinta|quarenta)(?: minutos)?)?(?: de duracao)?\\b`), (_, h, m) => soma(valorDe(h) * 60 + (m ? ZERO[m] ?? valorDe(m) : 0)));
-  l.tirar(new RegExp(`${antes}\\bmeia hora\\b`), () => soma(30));
+  l.tirar(new RegExp(`${antes}\\bmeia[ -]hora\\b`), () => soma(30));
   l.tirar(new RegExp(`${antes}\\b(\\d{1,3}|${nums}) ?min(?:utos?)?\\b`), (_, m) => soma(valorDe(m)));
   return d;
 }
