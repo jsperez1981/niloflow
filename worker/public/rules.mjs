@@ -1,4 +1,6 @@
-// Regras fixas do app, aplicadas depois da IA. Só conferem, limpam ou perguntam: nunca criam data ou hora.
+import { lerData } from './datas.mjs';
+
+// Regras fixas do app, aplicadas depois da IA. A data que a frase diz com clareza é calculada aqui. Se a IA discordar, o app pergunta.
 const DIA = [/\bdomingo\b/, /\bsegunda\b/, /\bterça\b/, /\bquarta\b/, /\bquinta\b/, /\bsexta\b/, /\bsábado\b/];
 const PERIODO = /manhã|tarde|noite|madrugada|meio-dia|meia-noite/;
 
@@ -36,6 +38,13 @@ export function aplicar(json, frase, hoje) {
     if (g.data && !g.recorrencia) {
       const dia = new Date(`${g.data}T00:00:00Z`).getUTCDay();
       if (g.data < hoje || (dias.length === 1 && r.itens.length === 1 && dia !== dias[0])) { g.data = null; falta.add('data'); }
+    }
+    // Atividade com hora marcada vai para a agenda, mesmo que seja um hábito.
+    if (g.tipo === 'objetivo' && g.horas.length) g.tipo = 'compromisso';
+    if (r.itens.length === 1 && g.tipo !== 'cancelar') {
+      const lida = lerData(frase, hoje);
+      if (lida.data && !g.data) { g.data = lida.data; falta.delete('data'); falta.delete('inicio'); }
+      else if (lida.data && g.data !== lida.data) { r.opcoes = [lida.data, g.data]; g.data = null; falta.add('data'); }
     }
     if (g.tipo === 'compromisso' && !g.recorrencia) {
       if (!g.data) falta.add('data');
