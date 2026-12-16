@@ -1,7 +1,7 @@
 // Guarda o app para abrir sem internet. Versão nova fica esperando até a pessoa tocar em Atualizar.
 const PREFIXO = 'niloflow-';
-const CACHE = PREFIXO + 'app-3';
-const ARQUIVOS = ['./', './estilo.css', './manifest.webmanifest', './app/ui.mjs', './app/dados.mjs', './app/regras.mjs', './app/entender.mjs', './app/tempo.mjs', './app/voz.mjs',
+const CACHE = PREFIXO + 'app-4';
+const ARQUIVOS = ['./', './estilo.css', './manifest.webmanifest', './app/ui.mjs', './app/dados.mjs', './app/regras.mjs', './app/entender.mjs', './app/tempo.mjs',
   './fontes/instrument-sans-latin-400-normal.woff2', './fontes/instrument-sans-latin-600-normal.woff2', './fontes/instrument-sans-latin-700-normal.woff2', './icones/180.png', './icones/192.png'];
 
 self.addEventListener('install', (e) => e.waitUntil((async () => {

@@ -3,11 +3,10 @@ import * as banco from './dados.mjs';
 import { entender } from './entender.mjs';
 import { abertos, chaveConflito, conflitos, dinheiro, doGrupo, faltaDepois, GRUPOS, oQueMudou, pendencias, pergunta, planoDoDia, PRIORIDADES, QUEM, repeteTexto, REPETE, responder, TIPOS } from './regras.mjs';
 import { agora, dataCurta, dataLonga, duracaoTexto, hoje, horaDe, minutos, SEMANA, somar } from './tempo.mjs';
-import { fecharMicrofone, ouvir } from './voz.mjs';
 
-const VERSAO = '0.3';
+const VERSAO = '0.4';
 const tela = document.getElementById('tela'), caixaAviso = document.getElementById('aviso'), dialogo = document.getElementById('pergunta');
-let itens = [], pararVoz = null, todasPendencias = false;
+let itens = [], todasPendencias = false;
 
 function el(tag, attrs = {}, ...filhos) {
   const n = document.createElement(tag);
@@ -152,34 +151,24 @@ function questao(x, depois) {
 const rascunho = { ler() { try { return localStorage.getItem('niloflow-rascunho') || ''; } catch { return ''; } }, gravar(t) { try { if (t) localStorage.setItem('niloflow-rascunho', t); else localStorage.removeItem('niloflow-rascunho'); } catch {} } };
 
 function telaNovo() {
-  let porVoz = false;
-  const campo = el('textarea', { id: 'texto', maxlength: 2000, oninput: () => { rascunho.gravar(campo.value); if (!campo.value.trim()) porVoz = false; } });
+  const campo = el('textarea', { id: 'texto', maxlength: 2000, oninput: () => rascunho.gravar(campo.value) });
   campo.value = rascunho.ler();
   const andamento = el('p', { class: 'apoio', role: 'status', style: 'margin:10px 0 14px;font-size:15px' }, 'Confira o texto. Nada é salvo antes do seu toque.');
-  const rotuloMic = el('span', {}, 'Falar'), mic = bt('', 'lilas largo', () => {
-    if (pararVoz) { rotuloMic.textContent = 'Terminando'; pararVoz(); return; }
-    salvar.disabled = true;
-    const volta = async (t, falhou) => {
-      pararVoz = null; mic.setAttribute('aria-pressed', 'false'); salvar.disabled = false;
-      if (t) { const antes = campo.value.trim(); campo.value = antes ? `${antes} ${t}` : t; porVoz = true; rascunho.gravar(campo.value); }
-      if (falhou) avisar('O microfone não respondeu.', 'Recarregar', () => location.reload());
-      // Um ditado por vez: o próximo só é liberado com o microfone fechado.
-      mic.disabled = true; rotuloMic.textContent = 'Fechando o microfone';
-      await fecharMicrofone(renovarEndereco);
-      mic.disabled = false; rotuloMic.textContent = 'Falar';
-    };
-    pararVoz = ouvir((t) => { andamento.textContent = t; }, volta, renovarEndereco);
-    if (pararVoz) { rotuloMic.textContent = 'Parar'; mic.setAttribute('aria-pressed', 'true'); } else salvar.disabled = false;
-  }, { 'aria-pressed': 'false' });
-  mic.append(icone(MIC), rotuloMic);
+  // O ditado é o do teclado do iPhone. O app só abre o teclado, com o cursor no fim do texto.
+  const mic = bt('', 'lilas largo', () => {
+    campo.focus();
+    campo.setSelectionRange(campo.value.length, campo.value.length);
+    andamento.textContent = 'Toque no microfone do teclado e fale.';
+  });
+  mic.append(icone(MIC), el('span', {}, 'Falar'));
   const salvar = bt('Salvar registro', 'ambar largo', async () => {
     const texto = campo.value.trim().replace(/\s+/g, ' ');
     if (!texto) { andamento.textContent = 'Escreva ou fale algo antes de salvar.'; return; }
     salvar.disabled = true;
-    const novo = await gravar(() => banco.criar({ ...entender(texto, hoje(), agora()), frase: texto, por_voz: porVoz }, porVoz ? 'Criado por voz' : 'Criado por texto'));
+    const novo = await gravar(() => banco.criar({ ...entender(texto, hoje(), agora()), frase: texto }, 'Criado'));
     salvar.disabled = false;
     if (!novo) return;
-    campo.value = ''; porVoz = false; rascunho.gravar('');
+    campo.value = ''; rascunho.gravar('');
     andamento.textContent = `Salvo: ${novo.titulo}${novo.data ? `, ${minuscula(quandoTexto(novo))}` : ''}.`;
     navigator.storage?.persist?.().catch(() => {});
     pintar(novo.id);
@@ -228,7 +217,7 @@ async function telaItem(id) {
     bate,
     q && el('section', { class: 'bloco', style: 'padding-top:4px' }, el('h2', {}, q.texto), q.caixa),
     el('dl', { style: 'margin:6px 20px 0' }, linha('Quando', quandoTexto(x, true)), !x.hora || x.duracao_min ? null : linha('Duração', 'A definir'), linha('Prioridade', x.prioridade ? PRIORIDADES[x.prioridade] : 'Não definida'), linha('Categoria', x.categoria || 'Aguardando categoria'), linha('Está com', QUEM[x.responsavel]), linha('Repete', repeteTexto(x.recorrencia)), x.valor !== null && x.valor !== undefined && linha('Valor', dinheiro(x.valor))),
-    el('section', { class: 'bloco', style: 'padding-top:16px;padding-bottom:0' }, el('h2', { style: 'font-size:16px;margin-bottom:4px' }, 'Por que está assim'), el('p', { style: 'color:var(--apoio)' }, [...(x.fixos?.length ? ['Você ajustou este item à mão.'] : x.motivos || []), `Você ${x.por_voz ? 'falou' : 'escreveu'}: "${x.frase}"`].join(' '))),
+    el('section', { class: 'bloco', style: 'padding-top:16px;padding-bottom:0' }, el('h2', { style: 'font-size:16px;margin-bottom:4px' }, 'Por que está assim'), el('p', { style: 'color:var(--apoio)' }, [...(x.fixos?.length ? ['Você ajustou este item à mão.'] : x.motivos || []), `Seu registro: "${x.frase}"`].join(' '))),
     el('div', { class: 'lado', style: 'padding:18px 20px' }, aberto ? [bt('Concluir', 'ambar', concluir, { style: 'min-height:50px' }), linkBt('Editar', '', `#/editar/${id}`)] : bt(x.estado === 'concluido' ? 'Reabrir' : 'Recuperar', 'ambar', () => estado({ estado: 'aberto', concluido_em: null }, x.estado === 'concluido' ? 'Reaberto' : 'Recuperado', 'Voltou para a lista'), { style: 'min-height:50px' })),
     el('section', { class: 'painel' }, el('h2', {}, 'Versões'), el('div', { class: 'versoes' }, rio, vs.map((v, i) => el('div', { class: 'linha versao' }, duasLinhas(v.resumo, `${momento(v.em)}, por ${v.por}${i ? '' : '. Versão atual'}`), i > 0 && bt('Restaurar', '', () => restaurar(v), { style: 'padding:0 12px', 'aria-label': `Restaurar versão ${v.versao}` })))),
       el('div', { class: 'pilha' }, x.estado !== 'excluido' && [bt('Excluir', 'largo', () => estado({ estado: 'excluido' }, 'Excluído', 'Excluído', true)), el('p', { class: 'apoio' }, 'Sai das telas. Dá para recuperar em Ajustes.')], bt('Apagar definitivamente', 'vazado largo', apagar), el('p', { class: 'apoio' }, 'Remove o item e as versões. Não tem volta.'))));
@@ -305,23 +294,10 @@ async function desenhar(trocou) {
   caixaAviso.classList.toggle('alto', naInicial());
   if (trocou === true) { scrollTo(0, 0); tela.querySelector('h1')?.focus({ preventScroll: true }); }
 }
-
-// Sai do endereço da tela e volta, sem redesenhar e sem criar passo no "voltar".
-let renovando = false;
-async function renovarEndereco() {
-  if (renovando || location.hash !== '#/novo') return;
-  renovando = true;
-  const trocar = (h) => new Promise((f) => { const t = setTimeout(f, 500); addEventListener('hashchange', () => { clearTimeout(t); f(); }, { once: true }); location.replace(h); });
-  await trocar('#/pausa');
-  if (location.hash === '#/pausa') await trocar('#/novo');
-  renovando = false;
-}
-
 addEventListener('hashchange', () => {
-  if (renovando && ['#/pausa', '#/novo'].includes(location.hash)) return;
   const velho = caixaAviso.querySelector('.passa');
   if (velho && Date.now() - velho.dataset.em > 400) velho.remove();
-  pararVoz?.(true); pararVoz = null; if (dialogo.open) dialogo.close(); todasPendencias = false; desenhar(true); });
+  if (dialogo.open) dialogo.close(); todasPendencias = false; desenhar(true); });
 
 // Voltou para o app ou virou o minuto: a tela inicial acompanha a hora e o dia.
 const naInicial = () => ['', '#', '#/'].includes(location.hash);
