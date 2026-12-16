@@ -28,6 +28,7 @@ export async function assinar(senha, obj) {
   const corpo = b64(enc.encode(JSON.stringify(obj)));
   return `${corpo}.${b64(await crypto.subtle.sign('HMAC', await hmac(senha, ['sign']), enc.encode(corpo)))}`;
 }
+export const resumo = async (senha, texto) => b64(await crypto.subtle.sign('HMAC', await hmac(senha, ['sign']), enc.encode(texto)));
 export async function conferir(senha, texto) {
   const [corpo, ass] = (texto || '').split('.');
   if (!corpo || !ass) return null;

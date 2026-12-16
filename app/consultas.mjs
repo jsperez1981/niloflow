@@ -33,7 +33,8 @@ export function telaQuadro(itens) {
     el('p', { class: 'apoio', style: 'margin:14px 20px 40px;font-size:15px' }, 'Deslize para ver Fazendo e Esperando resposta. Para mudar de coluna, abra o item.'));
 }
 
-export function telaBusca(itens) {
+// Recebe uma função, para buscar sempre na lista do momento.
+export function telaBusca(lista) {
   const campo = el('input', { type: 'search', id: 'q', maxlength: 100, autocomplete: 'off', enterkeyhint: 'search', placeholder: 'Palavra ou categoria', oninput: () => { termo = campo.value; pintar(); } });
   campo.value = termo;
   const total = el('p', { role: 'status', style: 'margin:0 20px;color:var(--apoio)' }), caixa = el('div', { style: 'display:contents' });
@@ -57,7 +58,7 @@ export function telaBusca(itens) {
   };
   const LIMITE = 100;
   function pintar() {
-    const r = buscar(itens, termo);
+    const itens = lista(), r = buscar(itens, termo);
     if (!r) { total.textContent = itens.length ? 'Escreva uma palavra. Vale sem acento e procura também no histórico.' : 'Ainda não há registros para buscar.'; caixa.replaceChildren(); return; }
     const n = r.ativos.length + r.passados.length;
     total.textContent = n === 0 ? 'Nada encontrado. Tente uma palavra só, ou parte dela.' : n === 1 ? '1 resultado' : `${n} resultados`;

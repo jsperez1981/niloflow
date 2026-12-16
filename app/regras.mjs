@@ -40,7 +40,8 @@ export function planoDoDia(itens, hoje) {
 
 const botaoDia = (d, h) => (d === h ? 'Hoje' : d === somar(h, 1) ? 'Amanhã' : `${SEMANA[diaSemana(d)].slice(0, 3)}, ${Number(d.slice(8))}/${d.slice(5, 7)}`);
 export function pergunta(x, hoje) {
-  const f = x.falta || [], op = x.opcoes || {};
+  const f = x.falta || [], op = x.opcoes || {}, d = x.duvidas?.[0];
+  if (d) return { campo: 'duvida', texto: `${NOMES[d.campo]} mudou aqui e no Drive. Qual vale?`, opcoes: [[mostrar(d.campo, d.aqui, hoje), 'aqui'], [mostrar(d.campo, d.la, hoje), 'la']] };
   if (f.includes('data')) return { campo: 'data', texto: 'Qual é o dia?', opcoes: (op.data || [hoje, somar(hoje, 1)]).map((d) => [botaoDia(d, hoje), d]), outro: 'date' };
   if (f.includes('hora')) return { campo: 'hora', texto: 'Qual é o horário?', opcoes: (op.hora || []).map((h) => [h, h]), outro: 'time' };
   if (f.includes('virada')) return { campo: 'virada', texto: `0:00 do dia ${Number(x.data.slice(8))} é a virada do dia ${Number(somar(x.data, -1).slice(8))}. Qual você quis dizer?`, opcoes: [[`Virada do ${Number(somar(x.data, -1).slice(8))}`, 'inicio'], [`Fim do dia ${Number(x.data.slice(8))}`, 'fim']] };
@@ -53,6 +54,11 @@ export function pergunta(x, hoje) {
 
 // Aplica uma resposta e devolve só os campos que mudaram.
 export function responder(x, campo, valor, hoje) {
+  if (campo === 'duvida') {
+    const [d, ...resto] = x.duvidas, v = d[valor], m = { [d.campo]: v, duvidas: resto.length ? resto : null };
+    if (d.campo === 'estado') m.concluido_em = v === 'concluido' ? Date.now() : null;
+    return { ...m, falta: faltaDepois({ ...x, ...m }, x) };
+  }
   const falta = (x.falta || []).filter((f) => f !== campo), opcoes = { ...x.opcoes };
   delete opcoes[campo];
   const m = { falta, opcoes };
@@ -112,12 +118,16 @@ export function doGrupo(itens, g, hoje) {
 }
 export const porData = (a, b) => (a.data || '9').localeCompare(b.data || '9') || (a.hora || '99').localeCompare(b.hora || '99') || peso(a) - peso(b);
 
+const NOMES = { titulo: 'Título', tipo: 'Tipo', data: 'Data', hora: 'Horário', duracao_min: 'Duração', prioridade: 'Prioridade', categoria: 'Categoria', responsavel: 'Responsável', recorrencia: 'Repetição', valor: 'Valor', prazo: 'Prazo', andamento: 'Andamento', depende_de: 'Depende de', estado: 'Situação' };
+function mostrar(campo, v, hoje) {
+  if (v === null || v === undefined || v === '' || v === false) return 'Vazio';
+  const ver = { data: () => dataCurta(v, hoje), duracao_min: () => duracaoTexto(v), prioridade: () => PRIORIDADES[v], tipo: () => TIPOS[v], responsavel: () => QUEM[v], recorrencia: () => repeteTexto(v), valor: () => dinheiro(v), prazo: () => 'Sim', andamento: () => ANDAMENTO[v], depende_de: () => 'Outro item', estado: () => ({ aberto: 'A fazer', concluido: 'Concluído', excluido: 'Excluído' })[v] };
+  return ver[campo] ? ver[campo]() : String(v);
+}
 // Diz em português o que mudou entre duas versões.
 export function oQueMudou(a, b, hoje) {
-  const nome = { titulo: 'Título', tipo: 'Tipo', data: 'Data', hora: 'Horário', duracao_min: 'Duração', prioridade: 'Prioridade', categoria: 'Categoria', responsavel: 'Responsável', recorrencia: 'Repetição', valor: 'Valor', prazo: 'Prazo', andamento: 'Andamento', depende_de: 'Depende de' };
-  const ver = { data: (v) => dataCurta(v, hoje).toLowerCase(), duracao_min: duracaoTexto, prioridade: (v) => PRIORIDADES[v].toLowerCase(), tipo: (v) => TIPOS[v].toLowerCase(), responsavel: (v) => QUEM[v].toLowerCase(), recorrencia: (v) => repeteTexto(v).toLowerCase(), valor: dinheiro, prazo: () => 'sim', andamento: (v) => ANDAMENTO[v].toLowerCase(), depende_de: () => 'outro item' };
-  const l = Object.keys(nome).filter((k) => JSON.stringify(a[k] ?? null) !== JSON.stringify(b[k] ?? null)).map((k) => { const v = b[k]; return v === null || v === undefined || v === '' || v === false ? `${nome[k]}: removido` : `${nome[k]}: ${(ver[k] || String)(v)}`; });
-  return l.length ? l.join(', ') : 'Sem mudança nos dados';
+  const l = Object.keys(NOMES).filter((k) => k !== 'estado' && JSON.stringify(a[k] ?? null) !== JSON.stringify(b[k] ?? null)).map((k) => { const t = mostrar(k, b[k], hoje); return `${NOMES[k]}: ${t === 'Vazio' ? 'removido' : k === 'titulo' || k === 'categoria' || k === 'valor' ? t : t.toLowerCase()}`; });
+  return l.length ? l.join(', ') : a.duvidas?.length && !b.duvidas?.length ? 'Dúvida respondida' : 'Sem mudança nos dados';
 }
 
 // Quadro: categorias com a quantidade de itens abertos. null = aguardando categoria.

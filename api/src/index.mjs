@@ -1,7 +1,7 @@
+import { ID, LIMITE, NOME } from './drive.mjs';
 import { aleatorio, assinar, conferir, sha256 } from './cofre.mjs';
 import { conectar, desconectar, ESCOPOS, trocarCodigo } from './google.mjs';
 import { revisar } from './revisao.mjs';
-import exemplo from './exemplo.mjs';
 
 const DIA = 864e5;
 const hojeSP = (t = Date.now()) => new Date(t).toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' });
@@ -9,6 +9,14 @@ const cookie = (nome, valor, s) => `__Host-${nome}=${valor}; Path=/; Max-Age=${s
 const lerCookie = (req, nome) => (req.headers.get('cookie') || '').split('; ').find((c) => c.startsWith(`__Host-${nome}=`))?.slice(nome.length + 8);
 const resp = (corpo, status = 200) => Response.json(corpo, { status, headers: { 'cache-control': 'no-store' } });
 const ir = (para, cookies = []) => { const h = new Headers({ location: para, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' }); cookies.forEach((c) => h.append('set-cookie', c)); return new Response(null, { status: 302, headers: h }); };
+
+const VALE = 90;
+const sessaoNova = async (env) => cookie('sessao', await assinar(env.CHAVE_COFRE, { em: Date.now(), ate: Date.now() + VALE * DIA }), VALE * 86400);
+async function sessao(env, req) {
+  const s = await conferir(env.CHAVE_COFRE, lerCookie(req, 'sessao'));
+  if (!s) return null;
+  return (s.em || 0) >= Number(await env.COFRE.get('sessoes_desde') || 0) ? s : null;
+}
 
 async function entrar(env, url) {
   const estado = aleatorio(), verificador = aleatorio();
@@ -18,57 +26,34 @@ async function entrar(env, url) {
 
 async function voltar(env, url, req) {
   const ida = await conferir(env.CHAVE_COFRE, lerCookie(req, 'ida'));
-  if (url.searchParams.get('error')) return ir('/?erro=cancelado', [cookie('ida', '', 0)]);
-  if (!ida || ida.estado !== url.searchParams.get('state')) return ir('/?erro=expirou', [cookie('ida', '', 0)]);
+  if (url.searchParams.get('error')) return ir('/#/ajustes/cancelado', [cookie('ida', '', 0)]);
+  if (!ida || ida.estado !== url.searchParams.get('state')) return ir('/#/ajustes/expirou', [cookie('ida', '', 0)]);
   try { await trocarCodigo(env, url.searchParams.get('code') || '', ida.verificador, `${url.origin}/google/volta`); }
-  catch (e) { return ir(`/?erro=${encodeURIComponent(e.message)}`, [cookie('ida', '', 0)]); }
-  return ir('/', [cookie('ida', '', 0), cookie('sessao', await assinar(env.CHAVE_COFRE, { ate: Date.now() + 30 * DIA }), 30 * 86400)]);
-}
-
-export async function testarDrive(env) {
-  const g = await conectar(env), passos = {};
-  const pasta = await g.pasta();
-  passos.pasta = 'ok';
-  const id = await g.gravar('teste-apagar.json', pasta, { valor: 1 });
-  await g.gravar('teste-apagar.json', pasta, { valor: 2 });
-  passos.gravar_e_ler = (await g.ler(id)).valor === 2 ? 'ok' : 'falhou';
-  const v = await g.versoes(id);
-  passos.versoes_antes = v.length;
-  for (const x of v.slice(0, -1)) await g.apagarVersao(id, x.id);
-  passos.versoes_depois = (await g.versoes(id)).length;
-  await g.apagar(id);
-  passos.apagar_arquivo = await g.ler(id).then(() => 'falhou', (e) => (e.status === 404 ? 'ok' : 'falhou'));
-  await g.gravar('abertos-teste.json', pasta, exemplo);
-  passos.registros_de_exemplo = exemplo.registros.length;
-  return passos;
+  catch (e) { return ir(`/#/ajustes/${e.codigo || (/permissão/.test(e.message) ? 'permissao' : 'google')}`, [cookie('ida', '', 0)]); }
+  return ir('/#/ajustes/ligado', [cookie('ida', '', 0), await sessaoNova(env)]);
 }
 
 const doFamily = (c) => c.accessRole === 'owner' && !c.primary && /family|família/i.test(c.summary);
 
-export async function testarAgenda(env) {
-  const g = await conectar(env), passos = {};
-  const cals = await g.calendarios();
-  const pessoal = cals.find((c) => c.primary), family = cals.find(doFamily);
-  passos.agenda_pessoal = pessoal ? 'achou' : 'não achou';
-  passos.family = family ? 'achou, e é seu' : 'não achou';
-  const de = new Date().toISOString(), ate = new Date(Date.now() + 7 * DIA).toISOString();
-  if (family) passos.eventos_no_family_em_7_dias = (await g.eventos(family.id, de, ate)).length;
-  const dia = hojeSP(Date.now() + DIA), fuso = 'America/Sao_Paulo';
-  const ev = await g.criarEvento(pessoal.id, { summary: 'Teste do Niloflow, pode ignorar', start: { dateTime: `${dia}T06:00:00`, timeZone: fuso }, end: { dateTime: `${dia}T06:15:00`, timeZone: fuso }, reminders: { useDefault: false, overrides: [] } });
-  try { passos.criar_evento = (await g.verEvento(pessoal.id, ev.id)).status === 'confirmed' ? 'ok, sem alerta' : 'falhou'; }
-  finally { await g.apagarEvento(pessoal.id, ev.id); }
-  passos.apagar_evento = await g.verEvento(pessoal.id, ev.id).then((e) => (e.status === 'cancelled' ? 'ok' : 'falhou'), (e) => ([404, 410].includes(e.status) ? 'ok' : 'falhou'));
-  return passos;
+// Todo dia às 23:55. Se essa falhar, a próxima conferência do dia seguinte tenta de novo.
+async function copiaDoDia(env, noite) {
+  let r;
+  try {
+    const { arquivos } = await conectar(env), hoje = hojeSP();
+    if (!noite) { const u = await arquivos.ultimaCopia(); if (!u || u >= hojeSP(Date.now() - DIA)) return; }
+    r = { em: Date.now(), ok: true, ...await arquivos.copiar(hoje) };
+  } catch (e) { r = { em: Date.now(), ok: false, erro: e.message }; }
+  await env.COFRE.put('copia', JSON.stringify(r));
 }
 
-// A revisão de verdade: lê os abertos no Drive e a agenda, e grava um painel separado. Não altera registros.
+// Ainda com os registros inventados da etapa 1: prova que a conferência roda com o app fechado. Passa a ler os seus na etapa 6.
 export async function rodarRevisao(env, origem) {
   const inicio = new Date().toISOString();
   let r;
   try {
     const g = await conectar(env), pasta = await g.pasta();
     const id = await g.procurar('abertos-teste.json', pasta);
-    if (!id) throw new Error('Faltam os registros de exemplo: rode o teste do Drive');
+    if (!id) throw new Error('Faltam os registros de exemplo');
     const [{ registros }, cals] = await Promise.all([g.ler(id), g.calendarios()]);
     const de = new Date().toISOString(), ate = new Date(Date.now() + 7 * DIA).toISOString();
     const agendas = cals.filter((c) => c.primary || doFamily(c));
@@ -82,7 +67,25 @@ export async function rodarRevisao(env, origem) {
   return r;
 }
 
-const ACOES = { drive: testarDrive, agenda: testarAgenda, revisao: (env) => rodarRevisao(env, 'botão'), sair: desconectar };
+const ler = async (env) => (await conectar(env)).arquivos;
+const ROTAS = {
+  'GET /api/drive': async (env) => resp(await (await ler(env)).situacao()),
+  'GET /api/copia': async (env, url) => resp({ arquivos: await (await ler(env)).copia(idDe(url, 'id')) }),
+  'GET /api/arquivo': async (env, url) => new Response((await (await ler(env)).baixar(idDe(url, 'id'))).body, { headers: { 'content-type': 'application/json', 'cache-control': 'no-store', 'content-disposition': 'attachment' } }),
+  async 'PUT /api/arquivo'(env, url, req) {
+    const nome = url.searchParams.get('nome'), corpo = await req.arrayBuffer();
+    if (!NOME.test(nome || '') || !corpo.byteLength) throw Object.assign(new Error('Pedido inválido'), { status: 400 });
+    if (corpo.byteLength > LIMITE) throw Object.assign(new Error('Arquivo grande demais'), { status: 413 });
+    return resp(await (await ler(env)).gravar({ nome, corpo, esperado: url.searchParams.get('esperado') || '', novo: url.searchParams.has('novo'), copia: url.searchParams.has('copia') ? idDe(url, 'copia') : null }));
+  },
+  'POST /api/copiar': async (env) => resp(await (await ler(env)).copiar(hojeSP())),
+  async 'POST /api/sair'(env) { const r = resp(await desconectar(env)); r.headers.append('set-cookie', cookie('sessao', '', 0)); return r; },
+};
+function idDe(url, campo) {
+  const id = url.searchParams.get(campo) || '';
+  if (!ID.test(id)) throw Object.assign(new Error('Pedido inválido'), { status: 400 });
+  return id;
+}
 
 export default {
   async fetch(req, env) {
@@ -92,15 +95,25 @@ export default {
       if (req.method === 'GET' && url.pathname === '/google/volta') return await voltar(env, url, req);
       if (!url.pathname.startsWith('/api/')) return new Response('Não encontrado', { status: 404 });
       const faltam = ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'CHAVE_COFRE'].filter((n) => !env[n]);
-      if (faltam.length) return resp({ configurar: faltam });
-      if (!(await conferir(env.CHAVE_COFRE, lerCookie(req, 'sessao')))) return resp({ entrar: true }, url.pathname === '/api/situacao' ? 200 : 401);
+      if (faltam.length) return resp({ configurar: faltam }, 503);
+      const s = await sessao(env, req);
+      if (!s) return resp({ entrar: true }, 401);
       if (req.method === 'GET' && url.pathname === '/api/situacao') {
-        return resp({ conectado: !!(await env.COFRE.get('google')), revisoes: (await env.COFRE.get('revisoes', 'json')) || [] });
+        const [google, revisoes, copia] = await Promise.all([env.COFRE.get('google'), env.COFRE.get('revisoes', 'json'), env.COFRE.get('copia', 'json')]);
+        const r = resp({ conectado: !!google, revisoes: (revisoes || []).slice(0, 10), copia });
+        // Usando o app, a entrada se renova sozinha.
+        if (s.ate - Date.now() < (VALE - 1) * DIA) r.headers.append('set-cookie', await sessaoNova(env));
+        return r;
       }
-      const acao = Object.hasOwn(ACOES, url.pathname.slice(5)) && ACOES[url.pathname.slice(5)];
-      if (!acao || req.method !== 'POST' || req.headers.get('origin') !== url.origin) return resp({ erro: 'Pedido recusado' }, 403);
-      return resp(await acao(env));
-    } catch (e) { return resp({ erro: e.message }, 500); }
+      const chave = `${req.method} ${url.pathname}`;
+      if (!Object.hasOwn(ROTAS, chave)) return resp({ erro: 'Não encontrado' }, 404);
+      if (req.method !== 'GET' && req.headers.get('origin') !== url.origin) return resp({ erro: 'Pedido recusado' }, 403);
+      return await ROTAS[chave](env, url, req);
+    } catch (e) { return e.codigo === 'entrar' ? resp({ entrar: true }, 401) : resp({ erro: e.message }, [400, 404, 409, 413].includes(e.status) ? e.status : 502); }
   },
-  async scheduled(evento, env) { await rodarRevisao(env, evento.cron === '55 2 * * *' ? '23:55' : 'a cada 3 h'); },
+  async scheduled(evento, env) {
+    const noite = evento.cron === '55 2 * * *';
+    await rodarRevisao(env, noite ? '23:55' : 'a cada 3 h');
+    await copiaDoDia(env, noite);
+  },
 };

@@ -1,11 +1,10 @@
 // Banco no próprio aparelho. Cada mudança grava o item e a versão na mesma operação: ou vão os dois, ou nenhum.
-import { juntar } from './copia.mjs';
 import { proxima } from './tempo.mjs';
 
 let db;
 export function abrir(nome = 'niloflow') {
   return new Promise((ok, erro) => {
-    const r = indexedDB.open(nome, 2);
+    const r = indexedDB.open(nome, 3);
     r.onupgradeneeded = (e) => {
       if (e.oldVersion < 1) {
         r.result.createObjectStore('itens', { keyPath: 'id' });
@@ -13,6 +12,8 @@ export function abrir(nome = 'niloflow') {
       }
       // Só o código do item apagado, sem texto nenhum, para uma cópia antiga não trazer ele de volta.
       if (e.oldVersion < 2) r.result.createObjectStore('apagados', { keyPath: 'id' });
+      // O que o app já enviou e já viu no Drive.
+      if (e.oldVersion < 3) r.result.createObjectStore('estado', { keyPath: 'k' });
     };
     r.onsuccess = () => { db = r.result; db.onversionchange = () => db.close(); ok(); };
     r.onerror = () => erro(r.error);
@@ -22,11 +23,11 @@ export function abrir(nome = 'niloflow') {
 
 function operar(modo, f) {
   return new Promise((ok, erro) => {
-    const t = db.transaction(['itens', 'versoes', 'apagados'], modo, { durability: 'strict' });
+    const t = db.transaction(['itens', 'versoes', 'apagados', 'estado'], modo, { durability: 'strict' });
     let r;
     t.oncomplete = () => ok(r);
     t.onerror = t.onabort = () => erro(t.error || new Error('Não gravou'));
-    f(t.objectStore('itens'), t.objectStore('versoes'), (v) => { r = v; }, t, t.objectStore('apagados'));
+    f(t.objectStore('itens'), t.objectStore('versoes'), (v) => { r = v; }, t, t.objectStore('apagados'), t.objectStore('estado'));
   });
 }
 const faixaDe = (id) => IDBKeyRange.bound([id, 0], [id, Infinity]);
@@ -96,17 +97,22 @@ export function desfazerConclusao({ item, vez, data, andamento, etapas }) {
 
 // Sem volta: o item, todas as versões e as vezes já concluídas dele.
 export const apagar = (id) => operar('readwrite', (i, v, ok, t, ap) => {
-  const sumir = (x) => { tirar(i, v, x); ap.put({ id: x, em: Date.now() }); };
+  const sumir = (x) => { tirar(i, v, x); ap.put({ id: x, em: Date.now(), limpar: true }); };
   sumir(id);
   i.getAll().onsuccess = (e) => { for (const x of e.target.result) if (x.vez_de === id) sumir(x.id); };
 });
 
 const lerTudo = (i, v, ap, f) => { const r = {}; i.getAll().onsuccess = (e) => { r.itens = e.target.result; }; v.getAll().onsuccess = (e) => { r.versoes = e.target.result; }; ap.getAll().onsuccess = (e) => { r.apagados = e.target.result; f(r); }; };
 export const tudo = () => operar('readonly', (i, v, ok, t, ap) => lerTudo(i, v, ap, ok));
-// Refaz a junção com os dados do momento e grava tudo, ou nada.
-export const importar = (copia) => operar('readwrite', (i, v, ok, t, ap) => lerTudo(i, v, ap, (aqui) => {
-  const r = juntar(aqui, copia);
-  for (const { item, versoes: l } of r.gravar) { i.put(item); for (const x of l) v.put(x); }
+// "f" decide o que muda olhando os dados do momento; grava tudo, ou nada.
+export const fundir = (f) => operar('readwrite', (i, v, ok, t, ap) => lerTudo(i, v, ap, (aqui) => {
+  let r;
+  try { r = f(aqui); } catch { t.abort(); return; }
+  for (const { item, versoes: l } of r.gravar) { i.put(item); v.delete(faixaDe(item.id)); for (const x of l) v.put(x); }
+  for (const id of r.apagar || []) tirar(i, v, id);
   for (const a of r.apagados) ap.put(a);
   ok(r);
 }));
+export const limpou = (ids) => operar('readwrite', (i, v, ok, t, ap) => { for (const id of ids) ap.get(id).onsuccess = (e) => { const { limpar, ...a } = e.target.result || {}; if (limpar) ap.put(a); }; });
+export const lerEstado = (k) => operar('readonly', (i, v, ok, t, ap, es) => { es.get(k).onsuccess = (e) => ok(e.target.result?.v ?? null); });
+export const gravarEstado = (k, valor) => operar('readwrite', (i, v, ok, t, ap, es) => { if (valor === null) es.delete(k); else es.put({ k, v: valor }); });
