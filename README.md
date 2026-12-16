@@ -1,9 +1,15 @@
 # Niloflow
 
-App pessoal de organização. Este repositório guarda somente código: nenhum dado pessoal, senha ou chave.
+App pessoal de organização para iPhone. Este repositório guarda somente código: nenhum dado pessoal, senha ou chave.
 
 ## Situação
 
-Etapa 1, bloco 1: página de teste no iPhone. Ela verifica uso sem internet, registro por voz. Use só textos fictícios.
+Versão 0.1: registro por voz ou texto, plano do dia, pendências, visão geral, conflito de horário, versões e restauração. Tudo fica só no aparelho. Drive, agenda e IA entram nas próximas etapas. Até lá, use só textos fictícios.
 
-O que você escreve na página fica apenas no aparelho.
+## Pastas
+
+- `app/`: o app. `entender.mjs` lê o texto, `regras.mjs` decide conflitos e pendências, `dados.mjs` grava, `ui.mjs` desenha as telas, `voz.mjs` ouve.
+- `testes/`: `node --test testes/*.test.mjs`
+- `api/` e `worker/`: testes das etapas do Google e da IA.
+
+Ao mudar qualquer arquivo do app, troque também o nome do cache em `sw.js`.
