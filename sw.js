@@ -1,10 +1,10 @@
 // Guarda a página para abrir sem internet. Só mexe nos caches com o prefixo deste app.
 const PREFIX = 'niloflow-teste-';
-const CACHE = PREFIX + 'v1';
+const CACHE = PREFIX + 'v2';
 const FILES = ['./', './index.html', './app.js', './manifest.webmanifest'];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {

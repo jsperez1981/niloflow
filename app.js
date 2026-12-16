@@ -2,6 +2,8 @@
 const $ = (id) => document.getElementById(id);
 const state = { launch: 0, records: [], answers: {}, home: false, online: null, sw: false, persist: null };
 let db;
+let usedVoice = false;
+let stopListening = null;
 
 function openDb() {
   return new Promise((ok, fail) => {
@@ -53,13 +55,11 @@ function render() {
     const li = document.createElement('li');
     li.textContent = r.text;
     const s = document.createElement('span');
-    s.textContent = `${new Date(r.at).toLocaleString('pt-BR')}, ${r.offline ? 'sem internet' : 'com internet'}`;
+    s.textContent = `${new Date(r.at).toLocaleString('pt-BR')}, ${r.offline ? 'sem internet' : 'com internet'}${r.voice ? ', por voz' : ''}`;
     li.append(s);
     return li;
   }));
-  document.querySelectorAll('[data-q]').forEach((b) =>
-    b.setAttribute('aria-pressed', String(state.answers[b.dataset.q] === b.dataset.v)));
-  $('mic-result').textContent = state.answers.microfone || '';
+  const voice = (offline) => state.records.filter((r) => r.voice && r.offline === offline).length;
   const ios = (navigator.userAgent.match(/(?:OS|Version)[ /]([\d_.]+)/) || [])[1] || 'não identificado';
   $('report').textContent = [
     `Aberto pela tela inicial: ${yn(state.home)}`,
@@ -68,7 +68,9 @@ function render() {
     `Registros sem internet que sobreviveram: ${kept.length} (${passed ? 'passou' : 'ainda não passou'})`,
     `Ditado com internet: ${state.answers.ditadoOnline || 'não testado'}`,
     `Ditado em modo avião: ${state.answers.ditadoOffline || 'não testado'}`,
-    `Microfone no app: ${state.answers.microfone || 'não testado'}`,
+    `Microfone com internet: ${state.answers.vozOnline || 'não testado'}`,
+    `Microfone em modo avião: ${state.answers.vozOffline || 'não testado'}`,
+    `Salvos por voz: ${voice(false)} com internet, ${voice(true)} sem internet`,
     `Versão informada pelo navegador: ${ios.replace(/_/g, '.')}`,
   ].join('\n');
 }
@@ -87,33 +89,77 @@ $('save').onclick = async () => {
   $('save').disabled = true;
   try {
     state.online = await checkNet();
-    const rec = { id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, text, at: Date.now(), offline: !state.online, launch: state.launch };
+    const rec = { id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, text, at: Date.now(), offline: !state.online, launch: state.launch, voice: usedVoice };
     await tx('records', 'readwrite', (s) => s.add(rec));
     state.records.push(rec);
     $('rec').value = '';
+    usedVoice = false;
     $('save-msg').textContent = 'Salvo neste iPhone.';
   } catch (e) {
     $('save-msg').textContent = `Não salvou (${e && e.name}). O texto continua no campo.`;
   } finally { $('save').disabled = false; render(); }
 };
 
-document.querySelectorAll('[data-q]').forEach((b) => { b.onclick = () => answer(b.dataset.q, b.dataset.v); });
+$('rec').oninput = () => { if (!$('rec').value.trim()) usedVoice = false; };
 
-$('mic').onclick = () => {
+const KEYBOARD = 'Use o microfone do teclado neste mesmo campo.';
+const REASONS = {
+  'not-allowed': 'O iPhone não liberou o microfone.',
+  'service-not-allowed': 'O reconhecimento de voz não está disponível agora.',
+  'network': 'O reconhecimento de voz precisou de internet.',
+  'no-speech': 'Não ouvi nada.',
+};
+
+// A fala só preenche o campo. Quem salva é a pessoa, pelo botão.
+function listen() {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SR) { answer('microfone', 'não existe neste navegador'); return; }
+  if (!SR) { $('save-msg').textContent = `Este navegador não tem microfone no app. ${KEYBOARD}`; return; }
   const rec = new SR();
-  let done = false;
-  const finish = (msg) => { if (done) return; done = true; clearTimeout(timer); $('mic').disabled = false; answer('microfone', msg); };
-  const timer = setTimeout(() => { finish('não respondeu em 15 segundos'); try { rec.abort(); } catch {} }, 15000);
+  const key = state.online === false ? 'vozOffline' : 'vozOnline';
+  let heard = '', done = false, timer;
+  const wait = (ms) => { clearTimeout(timer); timer = setTimeout(() => { finish('timeout'); try { rec.abort(); } catch {} }, ms); };
+  const finish = (error) => {
+    if (done) return;
+    done = true;
+    clearTimeout(timer);
+    stopListening = null;
+    $('mic').textContent = 'Falar';
+    $('mic').setAttribute('aria-pressed', 'false');
+    $('save').disabled = !db;
+    const text = heard.trim();
+    if (text) {
+      const before = $('rec').value.trim();
+      $('rec').value = before ? `${before} ${text}` : text;
+      usedVoice = true;
+      $('save-msg').textContent = 'Confira o texto, corrija se precisar e toque em Salvar registro.';
+      answer(key, 'funcionou');
+    } else {
+      $('save-msg').textContent = `${REASONS[error] || 'Não consegui ouvir.'} ${KEYBOARD}`;
+      answer(key, `falhou (${error || 'sem texto'})`);
+    }
+  };
   rec.lang = 'pt-BR';
-  rec.interimResults = false;
-  rec.onresult = (e) => finish(`funcionou, ouviu "${e.results[0][0].transcript}"`);
-  rec.onerror = (e) => finish(`falhou (${e.error})`);
-  rec.onend = () => finish('terminou sem texto');
-  $('mic').disabled = true;
-  $('mic-result').textContent = 'Ouvindo. Fale a frase de teste.';
-  try { rec.start(); } catch (e) { finish(`falhou (${e.name})`); }
+  rec.interimResults = true;
+  rec.onresult = (e) => {
+    heard = Array.from(e.results, (r) => r[0].transcript).join(' ').replace(/\s+/g, ' ');
+    if (!done) { $('save-msg').textContent = `Ouvindo: ${heard}`; wait(15000); }
+  };
+  rec.onerror = (e) => finish(e.error);
+  rec.onend = () => finish();
+  stopListening = () => { $('mic').textContent = 'Terminando'; try { rec.stop(); } catch { finish(); } wait(4000); };
+  $('mic').textContent = 'Parar';
+  $('mic').setAttribute('aria-pressed', 'true');
+  $('save').disabled = true;
+  $('save-msg').textContent = 'Ouvindo. Fale o registro.';
+  wait(15000);
+  try { rec.start(); } catch (e) { finish(e.name); }
+}
+
+$('mic').onclick = () => (stopListening ? stopListening() : listen());
+
+$('reload').onclick = () => {
+  if ($('rec').value.trim()) { $('save-msg').textContent = 'Salve ou apague o texto antes de atualizar.'; return; }
+  location.reload();
 };
 
 $('copy').onclick = async () => {
@@ -139,6 +185,10 @@ $('copy').onclick = async () => {
   }
   render();
   if ('serviceWorker' in navigator) {
+    // Avisa que há versão nova, sem recarregar por cima do que estiver escrito.
+    if (navigator.serviceWorker.controller) {
+      navigator.serviceWorker.addEventListener('controllerchange', () => { $('update').hidden = false; });
+    }
     navigator.serviceWorker.register('sw.js').catch(() => {});
     navigator.serviceWorker.ready.then(() => { state.sw = true; render(); });
   }

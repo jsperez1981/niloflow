@@ -21,6 +21,8 @@ dl{display:grid;grid-template-columns:1fr auto;gap:8px 16px;margin:16px 0 0}
 dt{color:#C0B5D4}dd{margin:0;font-weight:600;text-align:right}
 textarea{width:100%;min-height:88px;padding:12px;border:1px solid #6B5A94;border-radius:12px;background:#30254A;color:inherit;font:inherit}
 button{min-height:48px;padding:0 18px;border:0;border-radius:12px;background:#574680;color:#F4F0FB;font-family:inherit;font-size:17px;font-weight:600;line-height:1.2}
+button.voice{width:100%;margin-top:10px}
+button:disabled{opacity:.5}
 button.main{width:100%;margin-top:10px;background:#FFC45E;color:#241B38}
 button[aria-pressed=true]{background:#CDBDFF;color:#241B38}
 :focus-visible{outline:3px solid #FFC45E;outline-offset:2px}
@@ -43,35 +45,26 @@ pre{white-space:pre-wrap;margin:0;padding:14px;border-radius:12px;background:#30
 <dt>Dados protegidos contra limpeza</dt><dd id="s-persist">...</dd>
 </dl>
 
+<p id="update" hidden><button class="main" id="reload">Versão nova pronta. Toque para atualizar</button></p>
+
 <section>
-<h2>1. Registros sem internet</h2>
-<p class="muted">Ligue o modo avião, confira se o Wi-Fi também desligou e salve 5 registros.</p>
+<h2>Novo registro</h2>
+<p class="muted">Fale ou digite. Nada é salvo antes de você tocar em Salvar registro.</p>
 <label for="rec">Registro</label>
 <textarea id="rec" placeholder="Ex.: comprar pão amanhã"></textarea>
+<button class="voice" id="mic" aria-pressed="false">Falar</button>
 <button class="main" id="save">Salvar registro</button>
 <p id="save-msg" class="muted" role="status"></p>
+</section>
+
+<section>
+<h2>Registros salvos</h2>
 <p id="offline-result"></p>
 <ul id="list"></ul>
 </section>
 
 <section>
-<h2>2. Ditado pelo teclado</h2>
-<p class="muted">Toque no campo, depois no microfone do teclado, e fale: "dentista dia dez às três da tarde".</p>
-<label for="dict">Texto ditado</label>
-<textarea id="dict"></textarea>
-<div class="row"><span>Com internet, funcionou?</span><div><button data-q="ditadoOnline" data-v="sim">Sim</button><button data-q="ditadoOnline" data-v="não">Não</button></div></div>
-<div class="row"><span>Em modo avião, funcionou?</span><div><button data-q="ditadoOffline" data-v="sim">Sim</button><button data-q="ditadoOffline" data-v="não">Não</button></div></div>
-</section>
-
-<section>
-<h2>3. Microfone dentro do app</h2>
-<p class="muted">Com internet ligada. O iPhone pode pedir permissão para microfone e reconhecimento de voz. A voz é tratada pelo serviço da Apple, então fale só a frase de teste.</p>
-<button class="main" id="mic">Testar microfone</button>
-<p id="mic-result" role="status"></p>
-</section>
-
-<section>
-<h2>4. Resultado</h2>
+<h2>Resultado</h2>
 <pre id="report"></pre>
 <button class="main" id="copy">Copiar resultado</button>
 <p id="copy-msg" class="muted" role="status"></p>
