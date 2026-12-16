@@ -1,0 +1,72 @@
+import { CASES, MODELS, TODAY } from '../public/cases.mjs';
+
+const DIAS = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
+
+// A IA erra conta de calendário. O código entrega as datas prontas.
+export function calendar(today, n = 14) {
+  const base = Date.parse(`${today}T00:00:00Z`);
+  return Array.from({ length: n }, (_, i) => {
+    const d = new Date(base + i * 864e5);
+    const tag = i === 0 ? ' (hoje)' : i === 1 ? ' (amanhã)' : '';
+    return `${d.toISOString().slice(0, 10)} ${DIAS[d.getUTCDay()]}${tag}`;
+  }).join('\n');
+}
+
+export function prompt(today) {
+  return `Você transforma um registro em português do Brasil em JSON. Nunca invente: o que a frase não diz fica null, [] ou false, e o que faltar entra em "falta".
+
+Datas próximas:
+${calendar(today)}
+
+Responda somente com um JSON neste formato:
+{"itens":[{"tipo":"","titulo":"","data":null,"horas":[],"duracao_min":null,"prioridade":null,"recorrencia":null,"dias_semana":[],"valor":null,"familia":false,"surpresa":false}],"falta":[]}
+
+Regras:
+- tipo: compromisso (encontro, consulta, reunião ou atividade com hora marcada), tarefa (algo a fazer), lembrete (algo a lembrar), projeto (algo grande em etapas), ideia (pensamento ou melhoria sem compromisso de fazer), objetivo (hábito ou meta contínua), cancelar (pedido para cancelar algo que já existe).
+- Um item por ação. "Comprar A e ligar para B" são dois itens, na ordem da frase.
+- data: AAAA-MM-DD. "Dia N" é a próxima vez que esse dia do mês acontece. Com "até", é o último dia do prazo. Com "antes de", é o dia anterior. Semana, mês ou ano sem dia certo: null.
+- Se a pessoa se corrigir na frase, vale a última versão.
+- horas: lista de "HH:MM" em 24 horas. Sem período do dia: de 7 a 12 vale como foi dita; de 1 a 6 é dúvida, então horas fica [] e "hora" entra em falta.
+- duracao_min: minutos, só se a frase disser a duração ou o fim.
+- prioridade: "urgente" é "critica", "importante" é "alta". Sem essas palavras: null.
+- recorrencia: diaria, semanal, mensal, trimestral ou anual, só se a frase disser que repete. Com dia certo, data é a próxima ocorrência.
+- dias_semana: seg, ter, qua, qui, sex, sab, dom, só quando repete em dias da semana.
+- valor: número em reais, só se dito.
+- familia: true se envolve esposa, filha, família ou escola da filha.
+- surpresa: true se alguém não pode saber.
+- falta, use só estas palavras: "data" (compromisso sem data, ou data que pode valer para mais de um item), "hora" (compromisso sem hora certa), "duracao" (compromisso com data e hora, mas sem duração), "assunto" (não dá para saber do que se trata), "item" (precisa confirmar qual item existente), "inicio" (repete, mas sem data para começar), "dias" (repete em dias da semana que não foram ditos).`;
+}
+
+// Aceita os dois formatos de resposta da Cloudflare e ignora texto em volta do JSON.
+export function parse(out) {
+  const raw = out?.choices?.[0]?.message?.content ?? out?.response ?? '';
+  if (raw && typeof raw === 'object') return { json: raw, raw: JSON.stringify(raw) };
+  const a = raw.indexOf('{'), b = raw.lastIndexOf('}');
+  try { return { json: JSON.parse(raw.slice(a, b + 1)), raw }; } catch { return { json: null, raw }; }
+}
+
+const reply = (body, status = 200) => Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    if (url.pathname !== '/api/run') return new Response('Não encontrado', { status: 404 });
+    if (request.method !== 'POST' || request.headers.get('origin') !== url.origin) return reply({ erro: 'Pedido recusado' }, 403);
+    // Só números de uma lista fixa: ninguém usa esta página para mandar texto próprio à IA.
+    const m = MODELS[Number(url.searchParams.get('m'))];
+    const k = CASES[Number(url.searchParams.get('i'))];
+    if (!m || !k) return reply({ erro: 'Frase ou modelo inválido' }, 400);
+    const start = Date.now();
+    try {
+      const out = await env.AI.run(m.id, {
+        messages: [{ role: 'system', content: prompt(TODAY) }, { role: 'user', content: k.frase }],
+        temperature: 0,
+        [m.limit]: 2500,
+      });
+      const { json, raw } = parse(out);
+      return reply({ json, raw: json ? undefined : raw.slice(0, 600), ms: Date.now() - start, uso: out?.usage ?? null });
+    } catch (e) {
+      return reply({ erro: String(e?.message ?? e).slice(0, 300) }, 502);
+    }
+  },
+};
