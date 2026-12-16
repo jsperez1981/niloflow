@@ -5,7 +5,7 @@ import { abertos, chaveConflito, conflitos, dinheiro, doGrupo, faltaDepois, GRUP
 import { agora, dataCurta, dataLonga, duracaoTexto, hoje, horaDe, minutos, SEMANA, somar } from './tempo.mjs';
 import { ouvir } from './voz.mjs';
 
-const VERSAO = '0.1';
+const VERSAO = '0.2';
 const tela = document.getElementById('tela'), caixaAviso = document.getElementById('aviso'), dialogo = document.getElementById('pergunta');
 let itens = [], pararVoz = null, todasPendencias = false;
 
@@ -303,7 +303,7 @@ async function desenhar(trocou) {
 addEventListener('hashchange', () => {
   const velho = caixaAviso.querySelector('.passa');
   if (velho && Date.now() - velho.dataset.em > 400) velho.remove();
-  pararVoz?.(); pararVoz = null; if (dialogo.open) dialogo.close(); todasPendencias = false; desenhar(true); });
+  pararVoz?.(true); pararVoz = null; if (dialogo.open) dialogo.close(); todasPendencias = false; desenhar(true); });
 
 // Voltou para o app ou virou o minuto: a tela inicial acompanha a hora e o dia.
 const naInicial = () => ['', '#', '#/'].includes(location.hash);

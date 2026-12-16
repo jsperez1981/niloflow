@@ -4,7 +4,7 @@ App pessoal de organização para iPhone. Este repositório guarda somente códi
 
 ## Situação
 
-Versão 0.1: registro por voz ou texto, plano do dia, pendências, visão geral, conflito de horário, versões e restauração. Tudo fica só no aparelho. Drive, agenda e IA entram nas próximas etapas. Até lá, use só textos fictícios.
+Versão 0.2: registro por voz ou texto, plano do dia, pendências, visão geral, conflito de horário, versões e restauração. Tudo fica só no aparelho. Drive, agenda e IA entram nas próximas etapas. Até lá, use só textos fictícios.
 
 ## Pastas
 
