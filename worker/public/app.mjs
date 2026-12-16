@@ -1,8 +1,9 @@
-import { CASES, MODELS } from './cases.mjs';
+import { CASES, MODELS, NEW_FROM, TODAY } from './cases.mjs';
 import { score } from './score.mjs';
+import { aplicar } from './rules.mjs';
 
 const $ = (id) => document.getElementById(id);
-const KEY = 'niloflow-teste-ia-v1';
+const KEY = 'niloflow-teste-ia-v2';
 let done = {};
 try { done = JSON.parse(localStorage.getItem(KEY)) || {}; } catch {}
 const total = MODELS.length * CASES.length;
@@ -10,8 +11,8 @@ const has = (m, i) => done[`${m}-${i}`];
 
 function summary() {
   return MODELS.map((model, m) => {
-    const rows = CASES.map((k, i) => has(m, i) && { i, k, r: has(m, i), s: score(k, has(m, i).json) }).filter(Boolean);
-    return { name: model.name, rows, ok: rows.filter((x) => x.s.ok).length, inv: rows.filter((x) => x.s.invencoes.length).length,
+    const rows = CASES.map((k, i) => has(m, i) && { i, k, r: has(m, i), s: score(k, aplicar(has(m, i).json, k.frase, TODAY)) }).filter(Boolean);
+    return { name: model.name, rows, ok: rows.filter((x) => x.s.ok).length, novas: rows.filter((x) => x.s.ok && x.i >= NEW_FROM).length, inv: rows.filter((x) => x.s.invencoes.length).length,
       ms: rows.length ? Math.round(rows.reduce((a, x) => a + x.r.ms, 0) / rows.length) : 0,
       ent: rows.reduce((a, x) => a + (x.r.uso?.prompt_tokens || 0), 0), sai: rows.reduce((a, x) => a + (x.r.uso?.completion_tokens || 0), 0) };
   });
@@ -24,7 +25,7 @@ function render() {
   $('bar').value = Object.keys(done).length;
   $('sum').replaceChildren(...s.map((x) => {
     const tr = document.createElement('tr');
-    for (const v of [x.name, `${x.ok} de ${x.rows.length}`, x.inv, x.rows.length ? `${(x.ms / 1000).toFixed(1)} s` : '']) {
+    for (const v of [x.name, `${x.ok} de ${x.rows.length}`, x.novas, x.inv, x.rows.length ? `${(x.ms / 1000).toFixed(1)} s` : '']) {
       const td = document.createElement('td'); td.textContent = v; tr.append(td);
     }
     return tr;
@@ -61,7 +62,7 @@ async function run() {
 $('start').onclick = () => run();
 $('copy').onclick = async () => {
   const text = summary().map((x) => [
-    `${x.name}: ${x.ok} de ${x.rows.length} certas, inventou em ${x.inv}, ${x.ms} ms em média, tokens ${x.ent} entrada e ${x.sai} saída`,
+    `${x.name}: ${x.ok} de ${x.rows.length} certas (${x.novas} nas 15 novas), inventou em ${x.inv}, ${x.ms} ms em média, tokens ${x.ent} entrada e ${x.sai} saída`,
     ...x.rows.filter((r) => !r.s.ok).map((r) => `  ${line(r)}${r.r.json ? ` | ${JSON.stringify(r.r.json)}` : ` | ${r.r.raw ?? ''}`}`),
   ].join('\n')).join('\n\n') + `\n\n${$('status').textContent}`;
   try { await navigator.clipboard.writeText(text); $('copy-msg').textContent = 'Copiado.'; }

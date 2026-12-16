@@ -24,7 +24,8 @@ Responda somente com um JSON neste formato:
 Regras:
 - tipo: compromisso (encontro, consulta, reunião ou atividade com hora marcada), tarefa (algo a fazer), lembrete (algo a lembrar), projeto (algo grande em etapas), ideia (pensamento ou melhoria sem compromisso de fazer), objetivo (hábito ou meta contínua), cancelar (pedido para cancelar algo que já existe).
 - Um item por ação. "Comprar A e ligar para B" são dois itens, na ordem da frase.
-- data: AAAA-MM-DD. "Dia N" é a próxima vez que esse dia do mês acontece. Com "até", é o último dia do prazo. Com "antes de", é o dia anterior. Semana, mês ou ano sem dia certo: null.
+- Aniversário e data comemorativa são lembrete. Levar ou buscar alguém ou algo com hora marcada é compromisso.
+- data: AAAA-MM-DD, nunca no passado. Mês que já passou neste ano é do ano que vem. "Dia N" é a próxima vez que esse dia do mês acontece. Com "até", é o último dia do prazo. Com "antes de", é o dia anterior. Semana, mês ou ano sem dia certo: null.
 - Se a pessoa se corrigir na frase, vale a última versão.
 - horas: lista de "HH:MM" em 24 horas. Sem período do dia: de 7 a 12 vale como foi dita; de 1 a 6 é dúvida, então horas fica [] e "hora" entra em falta.
 - duracao_min: minutos, só se a frase disser a duração ou o fim.
@@ -34,7 +35,7 @@ Regras:
 - valor: número em reais, só se dito.
 - familia: true se envolve esposa, filha, família ou escola da filha.
 - surpresa: true se alguém não pode saber.
-- falta, use só estas palavras: "data" (compromisso sem data, ou data que pode valer para mais de um item), "hora" (compromisso sem hora certa), "duracao" (compromisso com data e hora, mas sem duração), "assunto" (não dá para saber do que se trata), "item" (precisa confirmar qual item existente), "inicio" (repete, mas sem data para começar), "dias" (repete em dias da semana que não foram ditos).`;
+- falta, use só estas palavras: "data" (compromisso sem data, ou data que pode valer para mais de um item), "hora" (compromisso sem hora certa), "duracao" (compromisso com data e hora, mas sem duração), "assunto" (a frase fala de "aquilo", "aquele negócio" ou parecido, e não dá para saber do que se trata), "item" (precisa confirmar qual item existente), "inicio" (repete, mas sem data para começar), "dias" (repete em dias da semana que não foram ditos).`;
 }
 
 // Aceita os dois formatos de resposta da Cloudflare e ignora texto em volta do JSON.
@@ -61,7 +62,8 @@ export default {
       const out = await env.AI.run(m.id, {
         messages: [{ role: 'system', content: prompt(TODAY) }, { role: 'user', content: k.frase }],
         temperature: 0,
-        [m.limit]: 2500,
+        [m.limit]: 6000,
+        ...m.extra,
       });
       const { json, raw } = parse(out);
       return reply({ json, raw: json ? undefined : raw.slice(0, 600), ms: Date.now() - start, uso: out?.usage ?? null });
