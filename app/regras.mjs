@@ -9,6 +9,7 @@ export const QUEM = { voce: 'Você', outra: 'Outra pessoa', app: 'O app', extern
 export const ANDAMENTO = { fazer: 'A fazer', fazendo: 'Fazendo', esperando: 'Esperando resposta' };
 // Sem escolha sua, o que está com outra pessoa ou depende de fora já entra em "Esperando resposta".
 export const andamento = (x) => x.andamento || (x.responsavel === 'outra' || x.responsavel === 'externo' ? 'esperando' : 'fazer');
+export const AGENDAS = { pessoal: 'Pessoal', family: 'Family', nenhuma: 'Não enviar' };
 const PESO = { critica: 0, alta: 1, media: 2, baixa: 3 };
 const peso = (x) => PESO[x.prioridade] ?? 4;
 
@@ -25,6 +26,7 @@ export function conflitos(itens) {
   const pares = [];
   for (let i = 0; i < l.length; i++) for (let j = i + 1; j < l.length && l[j].f[0] < l[i].f[1]; j++) {
     const a = l[i].x, b = l[j].x;
+    if (a.externo && b.externo) continue; // os dois só existem no Google: não é com o app
     const c = chaveConflito(a, b);
     if (!(a.aceitos || []).includes(c) && !(b.aceitos || []).includes(c)) pares.push([a, b]);
   }
@@ -32,7 +34,7 @@ export function conflitos(itens) {
 }
 
 export function planoDoDia(itens, hoje) {
-  const doDia = itens.filter((x) => x.data === hoje && (x.estado === 'aberto' || x.estado === 'concluido'));
+  const doDia = itens.filter((x) => (x.data === hoje || (x.ate && x.data <= hoje && hoje < x.ate)) && (x.estado === 'aberto' || x.estado === 'concluido'));
   const com = doDia.filter((x) => x.hora).sort((a, b) => minutos(a.hora) - minutos(b.hora) || peso(a) - peso(b));
   const sem = doDia.filter((x) => !x.hora).sort((a, b) => (a.estado === 'concluido') - (b.estado === 'concluido') || peso(a) - peso(b));
   return [...com, ...sem];
@@ -49,6 +51,7 @@ export function pergunta(x, hoje) {
   if (f.includes('repeticao')) return { campo: 'repeticao', texto: 'De quanto em quanto tempo repete?', opcoes: [['Todo mês', 'mensal'], ['3 meses', 'trimestral'], ['Todo ano', 'anual'], ['Não repete', '']] };
   if (f.includes('dias')) return { campo: 'dias', texto: 'Em quais dias da semana?', opcoes: SEMANA.map((s, i) => [s.slice(0, 3), i]), varios: true };
   if (f.includes('inicio')) return { campo: 'inicio', texto: 'Quando começa?', opcoes: [['Hoje', hoje], ['Amanhã', somar(hoje, 1)]], outro: 'date' };
+  if (f.includes('agenda')) return { campo: 'agenda', texto: 'Vai para o Family? Quem está nele vai ver.', opcoes: [['Family', 'family'], ['Só na minha', 'pessoal']] };
   return null;
 }
 
@@ -64,6 +67,7 @@ export function responder(x, campo, valor, hoje) {
   const m = { falta, opcoes };
   if (campo === 'data') m.data = valor;
   if (campo === 'hora') m.hora = valor;
+  if (campo === 'agenda') m.agenda = valor;
   if (campo === 'duracao') m.duracao_min = Number(valor);
   if (campo === 'virada' && valor === 'fim') m.hora = '23:59';
   if (campo === 'repeticao') { m.recorrencia = valor ? { tipo: valor } : null; if (valor && !x.data) m.falta = [...falta, 'inicio']; else if (valor === 'mensal') m.recorrencia.dia = Number(x.data.slice(8)); }
@@ -82,6 +86,7 @@ export function faltaDepois(x, antes) {
   const ainda = {
     data: !x.data && !x.recorrencia, hora: !x.hora, inicio: !x.data && !!x.recorrencia && !semDias, dias: !x.data && semDias,
     duracao: x.tipo === 'compromisso' && !x.duracao_min, repeticao: !x.recorrencia,
+    agenda: x.tipo === 'compromisso' && !x.agenda,
     virada: x.hora === '00:00' && x.hora === antes.hora && x.data === antes.data,
   };
   const f = new Set((antes.falta || []).filter((k) => ainda[k]));
@@ -93,9 +98,9 @@ export function faltaDepois(x, antes) {
 }
 
 const curto = (d, h) => dataCurta(d, h).toLowerCase();
-export function pendencias(itens, hoje) {
+export function pendencias(itens, hoje, agenda = []) {
   const l = [];
-  for (const [a, b] of conflitos(itens)) l.push({ tipo: 'conflito', a, b, titulo: `${a.titulo} e ${b.titulo} se sobrepõem`, quem: `Com você, ${curto(b.data, hoje)} às ${b.hora}` });
+  for (const [a, b] of conflitos([...itens, ...agenda])) l.push({ tipo: 'conflito', a, b, titulo: `${a.titulo} e ${b.titulo} se sobrepõem`, quem: `Com você, ${curto(b.data, hoje)} às ${b.hora}` });
   for (const x of abertos(itens)) {
     const p = pergunta(x, hoje);
     if (p) l.push({ tipo: 'pergunta', x, titulo: x.titulo, quem: `Com você. ${p.texto}` });
@@ -118,10 +123,10 @@ export function doGrupo(itens, g, hoje) {
 }
 export const porData = (a, b) => (a.data || '9').localeCompare(b.data || '9') || (a.hora || '99').localeCompare(b.hora || '99') || peso(a) - peso(b);
 
-const NOMES = { titulo: 'Título', tipo: 'Tipo', data: 'Data', hora: 'Horário', duracao_min: 'Duração', prioridade: 'Prioridade', categoria: 'Categoria', responsavel: 'Responsável', recorrencia: 'Repetição', valor: 'Valor', prazo: 'Prazo', andamento: 'Andamento', depende_de: 'Depende de', estado: 'Situação' };
+const NOMES = { titulo: 'Título', tipo: 'Tipo', data: 'Data', hora: 'Horário', duracao_min: 'Duração', prioridade: 'Prioridade', categoria: 'Categoria', responsavel: 'Responsável', recorrencia: 'Repetição', valor: 'Valor', prazo: 'Prazo', andamento: 'Andamento', depende_de: 'Depende de', estado: 'Situação', agenda: 'Agenda' };
 function mostrar(campo, v, hoje) {
   if (v === null || v === undefined || v === '' || v === false) return 'Vazio';
-  const ver = { data: () => dataCurta(v, hoje), duracao_min: () => duracaoTexto(v), prioridade: () => PRIORIDADES[v], tipo: () => TIPOS[v], responsavel: () => QUEM[v], recorrencia: () => repeteTexto(v), valor: () => dinheiro(v), prazo: () => 'Sim', andamento: () => ANDAMENTO[v], depende_de: () => 'Outro item', estado: () => ({ aberto: 'A fazer', concluido: 'Concluído', excluido: 'Excluído' })[v] };
+  const ver = { data: () => dataCurta(v, hoje), duracao_min: () => duracaoTexto(v), prioridade: () => PRIORIDADES[v], tipo: () => TIPOS[v], responsavel: () => QUEM[v], recorrencia: () => repeteTexto(v), valor: () => dinheiro(v), prazo: () => 'Sim', andamento: () => ANDAMENTO[v], depende_de: () => 'Outro item', agenda: () => AGENDAS[v], estado: () => ({ aberto: 'A fazer', concluido: 'Concluído', excluido: 'Excluído' })[v] };
   return ver[campo] ? ver[campo]() : String(v);
 }
 // Diz em português o que mudou entre duas versões.

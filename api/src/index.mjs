@@ -1,3 +1,4 @@
+import { CAL, doFamily, EVENTO } from './agenda.mjs';
 import { ID, LIMITE, NOME } from './drive.mjs';
 import { aleatorio, assinar, conferir, sha256 } from './cofre.mjs';
 import { conectar, desconectar, ESCOPOS, trocarCodigo } from './google.mjs';
@@ -32,8 +33,6 @@ async function voltar(env, url, req) {
   catch (e) { return ir(`/#/ajustes/${e.codigo || (/permissão/.test(e.message) ? 'permissao' : 'google')}`, [cookie('ida', '', 0)]); }
   return ir('/#/ajustes/ligado', [cookie('ida', '', 0), await sessaoNova(env)]);
 }
-
-const doFamily = (c) => c.accessRole === 'owner' && !c.primary && /family|família/i.test(c.summary);
 
 // Todo dia às 23:55. Se essa falhar, a próxima conferência do dia seguinte tenta de novo.
 async function copiaDoDia(env, noite) {
@@ -79,8 +78,17 @@ const ROTAS = {
     return resp(await (await ler(env)).gravar({ nome, corpo, esperado: url.searchParams.get('esperado') || '', novo: url.searchParams.has('novo'), copia: url.searchParams.has('copia') ? idDe(url, 'copia') : null }));
   },
   'POST /api/copiar': async (env) => resp(await (await ler(env)).copiar(hojeSP())),
+  'GET /api/agenda': async (env, url) => resp(await (await conectar(env)).agenda.ler(url.searchParams.get('de') || '', url.searchParams.get('ate') || '')),
+  'GET /api/evento': async (env, url) => resp(await (await conectar(env)).agenda.ver(...eventoDe(url))),
+  'PUT /api/evento': async (env, url, req) => { const [cal, id] = eventoDe(url), corpo = await req.json().catch(() => ({})); return resp(await (await conectar(env)).agenda.gravar(cal, id, corpo || {})); },
+  'DELETE /api/evento': async (env, url) => resp(await (await conectar(env)).agenda.apagar(...eventoDe(url))),
   async 'POST /api/sair'(env) { const r = resp(await desconectar(env)); r.headers.append('set-cookie', cookie('sessao', '', 0)); return r; },
 };
+function eventoDe(url) {
+  const cal = url.searchParams.get('cal') || '', id = url.searchParams.get('id') || '';
+  if (!CAL.test(cal) || !EVENTO.test(id)) throw Object.assign(new Error('Pedido inválido'), { status: 400 });
+  return [cal, id];
+}
 function idDe(url, campo) {
   const id = url.searchParams.get(campo) || '';
   if (!ID.test(id)) throw Object.assign(new Error('Pedido inválido'), { status: 400 });

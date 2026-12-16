@@ -119,6 +119,13 @@ export function lerPrioridade(texto) {
   return diz('urgente|urgencia') ? 'critica' : diz('importante') ? 'alta' : null;
 }
 
+// Family só com o seu toque. Surpresa vai para a pessoal sem perguntar.
+export function agendaDe(texto) {
+  const t = simples(texto);
+  if (/\b(?:surpresa|segredo|escondid[oa]|sem (?:ela|ele|eles|elas) saber|nao (?:pode|podem) saber|nao cont[ae])/.test(t)) return 'pessoal';
+  return /\b(?:famil|esposa|minha mulher|filh[ao]|escola|colegio)/.test(t) ? null : 'pessoal';
+}
+
 function limparTitulo(texto, trechos) {
   let s = texto;
   for (const [a, b] of [...trechos].sort((x, y) => y[0] - x[0])) s = `${s.slice(0, a)} ${s.slice(b)}`;
@@ -177,11 +184,14 @@ export function entender(texto, hoje, agora = agoraSP()) {
   if (r?.tipo === 'mensal' && data && !r.dia) r.dia = Number(data.slice(8));
 
   const temHora = hora || opcoes.hora;
-  let tipo = /^\W*ideia\b/.test(simples(texto)) ? 'ideia' : temHora && !prazo && !r ? 'compromisso' : data || opcoes.data || r || prazo ? 'tarefa' : null;
+  const marcado = r && (duracao !== null || /\b(?:aula|reuniao|consulta|terapia|curso|ensaio|jogo|missa|culto|treino|academia)\b/.test(simples(texto))); // repete, mas tem hora marcada
+  let tipo = /^\W*ideia\b/.test(simples(texto)) ? 'ideia' : temHora && !prazo && (!r || marcado) ? 'compromisso' : data || opcoes.data || r || prazo ? 'tarefa' : null;
   if (tipo === 'compromisso') {
-    if (!data && !opcoes.data) falta.add('data');
+    if (!data && !opcoes.data && !r) falta.add('data');
     if (duracao === null) falta.add('duracao');
   }
+  const agenda = tipo === 'compromisso' ? agendaDe(texto) : null;
+  if (tipo === 'compromisso' && !agenda) falta.add('agenda');
   // 0:00 do dia 22 é a virada do 21 para o 22: quase sempre a pessoa quer dizer o fim do dia.
   if (hora === '00:00' && data) { falta.add('virada'); }
 
@@ -189,5 +199,5 @@ export function entender(texto, hoje, agora = agoraSP()) {
   if (prioridade) motivos.push(`Prioridade ${prioridade === 'critica' ? 'crítica' : 'alta'} porque você disse "${prioridade === 'critica' ? 'urgente' : 'importante'}".`);
   if (datas.length && data) motivos.push(`Data em ${dataCurta(data, '0000-01-01').replace(/ de \d{4}$/, '')}, lida da sua frase.`);
   if (r) motivos.push('Repete porque você disse que repete.');
-  return { titulo: limparTitulo(texto, l.trechos), tipo, data, hora, duracao_min: duracao, prazo: !!(prazo && data), prioridade, recorrencia: r, valor, falta: [...falta], opcoes, motivos };
+  return { titulo: limparTitulo(texto, l.trechos), tipo, data, hora, duracao_min: duracao, prazo: !!(prazo && data), prioridade, recorrencia: r, valor, agenda, falta: [...falta], opcoes, motivos };
 }

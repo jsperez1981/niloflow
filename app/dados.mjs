@@ -34,6 +34,7 @@ const faixaDe = (id) => IDBKeyRange.bound([id, 0], [id, Infinity]);
 export const novoId = () => crypto.randomUUID();
 
 export const todos = () => operar('readonly', (i, v, ok) => { i.getAll().onsuccess = (e) => ok(e.target.result); });
+export const um = (id) => operar('readonly', (i, v, ok) => { i.get(id).onsuccess = (e) => ok(e.target.result); });
 export const versoes = (id) => operar('readonly', (i, v, ok) => { v.getAll(faixaDe(id)).onsuccess = (e) => ok(e.target.result.reverse()); });
 
 const gravar = (i, v, item, resumo, por) => { i.put(item); v.add({ id: item.id, versao: item.versao, em: item.alterado_em, por, resumo, item }); };
@@ -66,11 +67,11 @@ export function concluir(id, hoje) {
       if (!a) { t.abort(); return; }
       const agora = Date.now();
       if (a.recorrencia && a.data) {
-        const vez = { ...a, id: novoId(), versao: 1, estado: 'concluido', recorrencia: null, vez_de: a.id, concluido_em: agora, alterado_em: agora };
+        const vez = { ...a, agenda: null, id: novoId(), versao: 1, estado: 'concluido', recorrencia: null, vez_de: a.id, concluido_em: agora, alterado_em: agora };
         let d = proxima(a.data, a.recorrencia);
         while (d < hoje) d = proxima(d, a.recorrencia);
         gravar(i, v, vez, 'Concluído, uma vez do que se repete', 'você');
-        const b = { ...a, data: d, aceitos: [], andamento: null, ...(a.etapas ? { etapas: a.etapas.map((p) => ({ ...p, feita: false })) } : {}), versao: a.versao + 1, alterado_em: agora };
+        const b = { ...a, data: d, aceitos: [], andamento: null, agenda_vez: (a.agenda_vez || 0) + 1, ...(a.etapas ? { etapas: a.etapas.map((p) => ({ ...p, feita: false })) } : {}), versao: a.versao + 1, alterado_em: agora };
         gravar(i, v, b, `Vez de ${a.data.slice(8)}/${a.data.slice(5, 7)} concluída`, 'você');
         ok({ item: b, vez: vez.id, data: a.data, andamento: a.andamento ?? null, etapas: a.etapas });
       } else {
@@ -90,7 +91,7 @@ export function desfazerConclusao({ item, vez, data, andamento, etapas }) {
       const a = e.target.result;
       if (!a) { t.abort(); return; }
       if (vez) tirar(i, v, vez);
-      gravar(i, v, { ...a, ...(vez ? { data, andamento, ...(etapas ? { etapas } : {}) } : { estado: 'aberto', concluido_em: null }), versao: a.versao + 1, alterado_em: Date.now() }, 'Conclusão desfeita', 'você');
+      gravar(i, v, { ...a, ...(vez ? { data, andamento, agenda_vez: Math.max(0, (a.agenda_vez || 1) - 1), ...(etapas ? { etapas } : {}) } : { estado: 'aberto', concluido_em: null }), versao: a.versao + 1, alterado_em: Date.now() }, 'Conclusão desfeita', 'você');
     };
   });
 }

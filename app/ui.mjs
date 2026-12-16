@@ -1,15 +1,16 @@
 // Início, registro, detalhe, edição, conflito e ajustes. Quadro, busca e histórico ficam em consultas.mjs.
 import * as banco from './dados.mjs';
-import { entender } from './entender.mjs';
-import { abertos, ANDAMENTO, andamento, categorias, chaveConflito, conflitos, dinheiro, doGrupo, faltaDepois, GRUPOS, historico, oQueMudou, pendencias, pergunta, planoDoDia, podeDepender, PRIORIDADES, QUEM, repeteTexto, REPETE, responder, TIPOS, trava } from './regras.mjs';
+import { CALENDARIOS, cabeNoApp, valeAgenda } from './agenda.mjs';
+import { agendaDe, entender } from './entender.mjs';
+import { abertos, AGENDAS, ANDAMENTO, andamento, categorias, chaveConflito, conflitos, dinheiro, doGrupo, faltaDepois, GRUPOS, historico, oQueMudou, pendencias, pergunta, planoDoDia, podeDepender, PRIORIDADES, QUEM, repeteTexto, REPETE, responder, TIPOS, trava } from './regras.mjs';
 import { ler, LIMITE, montar, juntar } from './copia.mjs';
 import { igual, voltar } from './juncao.mjs';
-import { agendar, disponivel, lerCopia, ligar, listarCopias, NOVO_ENDERECO, nuvem, sair, sincronizar, situacao } from './nuvem.mjs';
+import { agendar, disponivel, lerCopia, ligar, listarCopias, NOVO_ENDERECO, nuvem, sair, sincronizar, situacao, tirarAviso, valeApp } from './nuvem.mjs';
 import { telaArquivo, telaBusca, telaHistorico, telaQuadro } from './consultas.mjs';
 import { AJUSTES, bt, el, ESTADO, icone, ir, linhaItem, linkBt, LUPA, MAIS, MIC, minuscula, momento, quandoTexto, svg, TIRAR, topo as topoBase, duasLinhas } from './pecas.mjs';
 import { agora, dataCurta, dataLonga, duracaoTexto, hoje, SEMANA } from './tempo.mjs';
 
-const VERSAO = '0.6';
+const VERSAO = '0.7';
 const tela = document.getElementById('tela'), caixaAviso = document.getElementById('aviso'), dialogo = document.getElementById('pergunta');
 let itens = [], todasPendencias = false, origem = '#/';
 // No detalhe, Voltar leva para a tela de onde você veio.
@@ -68,14 +69,16 @@ function rioDoDia(plano, emConflito) {
     rio.append(emConflito.has(x.id) ? svg('circle', { ...c, r: 11, fill: '#241B38', stroke: '#FF9C86', 'stroke-width': 5 }) : svg('circle', { ...c, r: 5, fill: i <= ultimo ? '#241B38' : '#574680' }));
   });
   return el('section', { class: 'rio', 'aria-label': 'Plano de hoje' }, rio, plano.map((x, i) => {
-    const feito = x.estado === 'concluido', bate = emConflito.get(x.id);
-    const sub = feito ? 'Feito' : bate ? `Tem conflito às ${bate}` : pergunta(x, hoje()) ? pergunta(x, hoje()).texto : x.hora ? [x.duracao_min && duracaoTexto(x.duracao_min), x.categoria].filter(Boolean).join(', ') || (x.prazo ? 'Prazo' : '') : 'Sem horário';
-    return el('a', { class: `vez${feito ? ' feito' : ''}${i === proximo ? ' agora' : ''}`, href: `#/item/${x.id}` }, el('b', {}, x.hora || 'Hoje'), el('span', {}),
+    const feito = x.estado === 'concluido', bate = emConflito.get(x.id), fora = x.externo && (x.externo === 'family' ? 'No Family' : 'Na sua agenda');
+    const sub = fora && !bate ? [fora, x.hora ? duracaoTexto(x.duracao_min) : x.horaLivre ? `${x.horaLivre}, livre` : 'dia inteiro'].join(', ') : feito ? 'Feito' : bate ? `Tem conflito às ${bate}` : pergunta(x, hoje()) ? pergunta(x, hoje()).texto : x.hora ? [x.duracao_min && duracaoTexto(x.duracao_min), x.categoria].filter(Boolean).join(', ') || (x.prazo ? 'Prazo' : '') : 'Sem horário';
+    return el(fora ? 'div' : 'a', { class: `vez${feito ? ' feito' : ''}${i === proximo ? ' agora' : ''}`, ...(fora ? {} : { href: `#/item/${x.id}` }) }, el('b', {}, x.hora || 'Hoje'), el('span', {}),
       el('span', {}, el('span', { class: 'nome' }, x.titulo), sub && el('small', { class: bate && !feito ? 'bate' : '' }, sub)),
       x.prioridade && el('em', { class: !feito && (x.prioridade === 'alta' || x.prioridade === 'critica') ? 'alta' : '' }, PRIORIDADES[x.prioridade]));
   }));
 }
 
+const ondeEstao = () => (nuvem.situacao === 'parado' ? 'Só neste iPhone' : 'Neste iPhone e no Drive');
+const comAgenda = () => [...itens, ...nuvem.eventos];
 // Quantos registros mudaram depois do último envio completo.
 const esperando = () => itens.filter((x) => x.alterado_em > nuvem.ate).length;
 function textoNuvem() {
@@ -89,9 +92,9 @@ function textoNuvem() {
 }
 
 function telaInicio() {
-  const h = hoje(), plano = planoDoDia(itens, h), bate = new Map(), pend = [...(nuvem.situacao === 'entrar' ? [{ tipo: 'nuvem', titulo: 'Entrar no Google de novo', quem: 'Com você. O envio ao Drive está parado' }] : []), ...pendencias(itens, h)];
-  for (const [a, b] of conflitos(itens)) { const t = b.hora; bate.set(a.id, t); bate.set(b.id, t); }
-  const botao = (p) => (p.tipo === 'nuvem' ? linkBt('Abrir', '', '#/ajustes') : p.tipo === 'conflito' ? linkBt('Resolver', 'coral', `#/conflito/${p.a.id}/${p.b.id}`) : linkBt(p.tipo === 'pergunta' ? 'Responder' : 'Abrir', '', `#/item/${p.x.id}`));
+  const h = hoje(), plano = planoDoDia(comAgenda(), h), bate = new Map(), pend = [...(nuvem.situacao === 'entrar' ? [{ tipo: 'nuvem', titulo: 'Entrar no Google de novo', quem: 'Com você. O envio ao Drive e a agenda estão parados' }] : []), ...nuvem.avisos.map((v) => ({ v, x: itens.find((i) => i.id === v.item) })).filter((p) => p.x?.estado === 'aberto').map((p) => ({ ...p, tipo: 'agenda', titulo: p.x.titulo, quem: `Com você. ${avisoTexto(p.v)}` })), ...pendencias(itens, h, nuvem.eventos)];
+  for (const [a, b] of conflitos(comAgenda())) { const t = b.hora; bate.set(a.id, t); bate.set(b.id, t); }
+  const botao = (p) => (p.tipo === 'nuvem' ? linkBt('Abrir', '', '#/ajustes') : p.tipo === 'conflito' ? linkBt('Resolver', 'coral', `#/conflito/${p.a.id}/${p.b.id}`) : linkBt(p.tipo === 'pergunta' || p.tipo === 'agenda' ? 'Responder' : 'Abrir', '', `#/item/${p.x.id}`));
   const mostra = todasPendencias ? pend : pend.slice(0, 4), resto = pend.length - mostra.length;
   const d = dataLonga(h).replace('Hoje, ', ''), dia = SEMANA[new Date(`${h}T12:00:00Z`).getUTCDay()];
   return el('div', { class: 'inicio', style: 'display:contents' },
@@ -106,6 +109,20 @@ function telaInicio() {
         .map(([n, nome, href]) => el('a', { href }, el('b', {}, String(n)), el('span', {}, nome)))),
     el('div', { class: 'lado', style: 'padding:6px 20px 12px' }, linkBt('Quadro', '', '#/quadro'), linkBt('Histórico', '', '#/historico')),
     el('div', { class: 'fixo' }, linkBt('Novo registro', 'ambar largo', '#/novo')));
+}
+
+const avisoTexto = (v) => (v.tipo === 'sumiu' ? `Foi apagado na agenda ${CALENDARIOS[v.cal]}` : `Mudou na agenda ${CALENDARIOS[v.cal]}`);
+// O que foi mexido direto no Google: o app pergunta e não recria sozinho.
+function questaoAgenda(x, depois) {
+  const v = nuvem.avisos.find((a) => a.item === x.id);
+  if (!v || x.estado !== 'aberto') return null;
+  const e = v.evento, la = v.tipo === 'mudou' && [e.titulo !== x.titulo && `"${e.titulo}"`, e.data !== x.data && minuscula(dataCurta(e.data)), e.hora !== x.hora && (e.hora || 'dia inteiro'), e.duracao_min !== x.duracao_min && e.duracao_min && duracaoTexto(e.duracao_min)].filter(Boolean).join(', ');
+  const fazer = async (f) => { try { await f(); depois(); } catch (er) { avisar(er.tipo === 'offline' ? 'Sem internet. Responda quando ela voltar.' : 'A agenda não respondeu. Tente de novo.'); } };
+  const local = (m, resumo) => fazer(async () => { if (await gravar(() => banco.alterar(x.id, m, resumo))) await tirarAviso(v); });
+  const botoes = v.tipo === 'mudou'
+    ? [cabeNoApp(e) && bt('Vale o da agenda', '', () => local((a) => { const m = valeAgenda(a, e); return { ...m, fixos: fixar(a, ['titulo', 'data', 'hora', 'duracao_min']) }; }, comResumo)), bt('Vale o do app', '', () => fazer(() => valeApp(v)))]
+    : [bt('Criar de novo', '', () => fazer(() => valeApp(v))), bt('Deixar só no app', '', () => local(() => ({ agenda: 'nenhuma' }), comResumo))];
+  return { texto: v.tipo === 'mudou' ? `${avisoTexto(v)}: ${la || 'outro valor'}. O que vale?` : `${avisoTexto(v)}. E agora?`, caixa: el('div', { class: 'opcoes' }, botoes) };
 }
 
 // Botões de resposta em um toque, para o que ficou faltando.
@@ -218,9 +235,9 @@ async function telaItem(id) {
   const x = itens.find((i) => i.id === id);
   if (!x) return el('div', { style: 'display:contents' }, topo('Item não encontrado', null, origem), el('p', { class: 'bloco apoio' }, 'Ele pode ter sido apagado.'));
   let versoes = await secaoVersoes(id);
-  const aberto = x.estado === 'aberto', q = aberto && questao(x, () => desenhar()), preso = aberto && trava(x, itens);
+  const aberto = x.estado === 'aberto', q = aberto && (questaoAgenda(x, () => desenhar()) || questao(x, () => desenhar())), preso = aberto && trava(x, itens);
   const linha = (a, b) => b && el('div', {}, el('dt', {}, a), el('dd', {}, b));
-  const bate = conflitos(itens).filter((p) => p.some((i) => i.id === id)).map(([a, b]) => { const o = a.id === id ? b : a; return el('div', { class: 'bate-aviso linha' }, duasLinhas(`Bate com ${o.titulo}`, `${dataCurta(o.data)}, às ${o.hora}`), linkBt('Resolver', 'coral', `#/conflito/${a.id}/${b.id}`)); });
+  const bate = conflitos(comAgenda()).filter((p) => p.some((i) => i.id === id)).map(([a, b]) => { const o = a.id === id ? b : a; return el('div', { class: 'bate-aviso linha' }, duasLinhas(`Bate com ${o.titulo}`, `${dataCurta(o.data)}, às ${o.hora}`), linkBt('Resolver', 'coral', `#/conflito/${a.id}/${b.id}`)); });
   const refazerVersoes = async () => { const nova = await secaoVersoes(id); versoes.replaceWith(nova); versoes = nova; };
   const concluir = async () => {
     const eu = itens.find((i) => i.id === id), faltam = (eu.etapas || []).filter((e) => !e.feita).length, motivos = [preso && `depende de "${preso.titulo}", que ainda está a fazer`, faltam && (faltam === 1 ? 'tem 1 etapa a fazer' : `tem ${faltam} etapas a fazer`)].filter(Boolean);
@@ -239,7 +256,7 @@ async function telaItem(id) {
   return el('div', { style: 'display:contents' }, topo(x.titulo, `${x.tipo ? TIPOS[x.tipo] : 'Registro'}, ${aberto ? ANDAMENTO[andamento(x)].toLowerCase() : ESTADO[x.estado]}`, origem),
     bate,
     q && el('section', { class: 'bloco', style: 'padding-top:4px' }, el('h2', {}, q.texto), q.caixa),
-    el('dl', { style: 'margin:6px 20px 0' }, linha('Quando', quandoTexto(x, true)), !x.hora || x.duracao_min ? null : linha('Duração', 'A definir'), linha('Prioridade', x.prioridade ? PRIORIDADES[x.prioridade] : 'Não definida'), linha('Categoria', x.categoria || 'Aguardando categoria'), linha('Está com', QUEM[x.responsavel]), linha('Repete', repeteTexto(x.recorrencia)), preso && linha('Depende de', el('a', { href: `#/item/${preso.id}` }, preso.titulo)), x.valor !== null && x.valor !== undefined && linha('Valor', dinheiro(x.valor))),
+    el('dl', { style: 'margin:6px 20px 0' }, linha('Quando', quandoTexto(x, true)), !x.hora || x.duracao_min ? null : linha('Duração', 'A definir'), linha('Prioridade', x.prioridade ? PRIORIDADES[x.prioridade] : 'Não definida'), linha('Categoria', x.categoria || 'Aguardando categoria'), linha('Está com', QUEM[x.responsavel]), x.tipo === 'compromisso' && linha('Agenda', x.agenda ? AGENDAS[x.agenda] : 'Não enviado'), linha('Repete', repeteTexto(x.recorrencia)), preso && linha('Depende de', el('a', { href: `#/item/${preso.id}` }, preso.titulo)), x.valor !== null && x.valor !== undefined && linha('Valor', dinheiro(x.valor))),
     el('section', { class: 'bloco', style: 'padding-top:16px;padding-bottom:0' }, el('h2', { style: 'font-size:16px;margin-bottom:4px' }, 'Por que está assim'), el('p', { style: 'color:var(--apoio)' }, [...(x.fixos?.length ? ['Você ajustou este item à mão.'] : x.motivos || []), x.frase && `Seu registro: "${x.frase}"`].filter(Boolean).join(' '))),
     el('div', { class: 'lado', style: 'padding:18px 20px 8px' }, aberto ? [bt('Concluir', 'ambar', concluir, { style: 'min-height:50px' }), linkBt('Editar', '', `#/editar/${id}`)] : bt(x.estado === 'concluido' ? 'Reabrir' : 'Recuperar', 'ambar', () => estado({ estado: 'aberto', concluido_em: null }, x.estado === 'concluido' ? 'Reaberto' : 'Recuperado', 'Voltou para a lista'), { style: 'min-height:50px' })),
     colunas, etapas,
@@ -260,6 +277,7 @@ function telaEditar(id) {
   rep[1].onchange = ver; ver();
   const outros = podeDepender(x, itens), preso = trava(x, itens);
   const dep = outros.length ? escolha('depende_de', 'Depende de', preso?.id, Object.fromEntries(outros.map((i) => [i.id, i.titulo])), 'Nada') : [];
+  const agendaCampo = escolha('agenda', 'Agenda do Google, para compromisso', x.agenda, AGENDAS, 'Decidir ao salvar');
   const cats = [...new Set(itens.map((i) => i.categoria).filter(Boolean))].sort();
   const form = el('form', { class: 'bloco', style: 'padding-top:0;padding-bottom:calc(env(safe-area-inset-bottom) + 30px)', novalidate: true, onsubmit: async (e) => {
     e.preventDefault();
@@ -269,7 +287,7 @@ function telaEditar(id) {
     if (dur !== null && !(Number.isInteger(dur) && dur >= 1 && dur <= 1440)) return avisar('A duração vai de 1 a 1440 minutos.');
     if (valor !== null && !(valor >= 0)) return avisar('Confira o valor. Exemplo: 1.250,00');
     const categoria = cats.find((c) => c.localeCompare(limpo(v.categoria), 'pt-BR', { sensitivity: 'base' }) === 0) || limpo(v.categoria) || null;
-    const m = { titulo: limpo(v.titulo), tipo: v.tipo || null, data: v.data || null, hora: v.hora || null, duracao_min: dur, prioridade: v.prioridade || null, categoria, responsavel: v.responsavel, valor, ...('depende_de' in v ? { depende_de: v.depende_de || null } : {}), ...(v.responsavel !== x.responsavel ? { andamento: null } : {}) };
+    const m = { titulo: limpo(v.titulo), tipo: v.tipo || null, data: v.data || null, hora: v.hora || null, duracao_min: dur, prioridade: v.prioridade || null, categoria, responsavel: v.responsavel, valor, agenda: v.agenda || (v.tipo === 'compromisso' ? agendaDe(`${limpo(v.titulo)} ${x.tipo === 'compromisso' ? '' : x.frase || ''}`) : null), ...('depende_de' in v ? { depende_de: v.depende_de || null } : {}), ...(v.responsavel !== x.responsavel ? { andamento: null } : {}) };
     const ok = await gravar(() => banco.alterar(id, (a) => {
       let r = null;
       if (v.recorrencia) {
@@ -281,7 +299,9 @@ function telaEditar(id) {
       const mudou = Object.keys(b).filter((k) => JSON.stringify(a[k] ?? null) !== JSON.stringify(b[k] ?? null));
       // Só vale o que você mexeu na tela: o resto pode ter chegado do Drive nesse meio tempo.
       for (const k of Object.keys(b)) if (igual(b[k], x[k])) b[k] = a[k] ?? null;
-      return { ...b, falta: faltaDepois(b, a), fixos: fixar(a, mudou) };
+      const falta = faltaDepois(b, a);
+      if (b.tipo === 'compromisso' && !b.agenda && !falta.includes('agenda')) falta.push('agenda');
+      return { ...b, falta, fixos: fixar(a, mudou) };
     }, comResumo));
     if (ok) { avisar('Alterações salvas'); ir(`#/item/${id}`); }
     return undefined;
@@ -290,18 +310,19 @@ function telaEditar(id) {
   el('div', { class: 'lado' }, el('div', { style: 'min-width:0' }, texto('data', 'Dia', x.data, { type: 'date' })), el('div', { style: 'min-width:0' }, texto('hora', 'Horário', x.hora, { type: 'time' }))),
   el('div', { class: 'lado' }, el('div', { style: 'min-width:0' }, texto('duracao_min', 'Duração em minutos', x.duracao_min, { inputmode: 'numeric' })), el('div', { style: 'min-width:0' }, escolha('prioridade', 'Prioridade', x.prioridade, PRIORIDADES, 'Não definida'))),
   texto('categoria', 'Categoria', x.categoria, { maxlength: 40, list: 'cats', autocomplete: 'off' }), el('datalist', { id: 'cats' }, cats.map((c) => el('option', { value: c }))),
-  escolha('responsavel', 'Está com', x.responsavel, QUEM), dep, rep, caixaDias,
+  escolha('responsavel', 'Está com', x.responsavel, QUEM), dep, agendaCampo, rep, caixaDias,
   texto('valor', 'Valor em reais, se tiver', x.valor !== null && x.valor !== undefined ? x.valor.toLocaleString('pt-BR', { minimumFractionDigits: 2 }) : '', { inputmode: 'decimal' }),
   el('button', { class: 'bt ambar largo', style: 'margin-top:24px' }, 'Salvar alterações'));
   return el('div', { style: 'display:contents' }, topo('Editar', null, `#/item/${id}`), form);
 }
 
 function telaConflito(a, b) {
-  const par = conflitos(itens).find((p) => p[0].id === a && p[1].id === b);
+  const par = conflitos(comAgenda()).find((p) => p[0].id === a && p[1].id === b);
   if (!par) return el('div', { style: 'display:contents' }, topo('Conflito resolvido'), el('p', { class: 'bloco apoio', style: 'font-size:16px' }, 'Esses dois horários não batem mais.'));
-  const manter = async () => { if (await gravar(() => banco.alterar(a, (x) => ({ aceitos: [...(x.aceitos || []), chaveConflito(...par)] }), `Mantido junto com ${par[1].titulo}`))) { avisar('Certo, os dois ficam. Se um horário mudar, eu aviso de novo.'); ir('#/'); } };
+  const [meu, outro] = par[0].externo ? [par[1], par[0]] : par;
+  const manter = async () => { if (await gravar(() => banco.alterar(meu.id, (x) => ({ aceitos: [...(x.aceitos || []), chaveConflito(...par)] }), outro.externo ? 'Mantido junto com um evento da agenda' : `Mantido junto com ${outro.titulo}`))) { avisar('Certo, os dois ficam. Se um horário mudar, eu aviso de novo.'); ir('#/'); } };
   return el('div', { style: 'display:contents' }, topo('Dois compromissos no mesmo horário', dataLonga(par[1].data)),
-    el('section', { class: 'bloco' }, par.map((x) => el('div', { class: 'item' }, duasLinhas(x.titulo, quandoTexto(x)), linkBt('Mudar', '', `#/editar/${x.id}`)))),
+    el('section', { class: 'bloco' }, par.map((x) => el('div', { class: 'item' }, duasLinhas(x.titulo, quandoTexto(x)), x.externo ? el('span', { class: 'apoio' }, x.externo === 'family' ? 'No Family' : 'Na agenda') : linkBt('Mudar', '', `#/editar/${x.id}`)))),
     el('section', { class: 'bloco' }, bt('Manter os dois', 'ambar largo', manter), el('p', { class: 'apoio', style: 'margin-top:10px' }, 'O app nunca muda um horário sozinho.')));
 }
 
@@ -315,12 +336,13 @@ function secaoNuvem() {
   const s = nuvem.situacao, fora = s === 'parado' || s === 'entrar', n = esperando();
   const texto = { parado: ['Não conectado', 'Seus registros ficam só neste iPhone'], entrar: ['A entrada venceu', 'Entre de novo para voltar a enviar'], ok: ['Conectado', n ? (n === 1 ? '1 registro para enviar' : `${n} registros para enviar`) : `Tudo no Drive desde ${minuscula(momento(nuvem.ate))}`], enviando: ['Conectado', 'Conferindo com o Drive'], offline: ['Sem internet', n ? (n === 1 ? '1 registro esperando' : `${n} registros esperando`) : 'Tudo já está no Drive'], erro: ['O Drive não respondeu', `${nuvem.erro}. Tento de novo sozinho`] }[s];
   const desligar = async () => {
-    if (!await confirmar('Desconectar o Google?', 'O envio ao Drive e as cópias diárias param. O que já está no Drive e neste iPhone continua lá.', 'Desconectar')) return;
+    if (!await confirmar('Desconectar o Google?', 'O envio ao Drive, as cópias diárias e a agenda param. O que já está no Google e neste iPhone continua lá.', 'Desconectar')) return;
     try { await sair(); avisar('Google desconectado'); } catch { avisar('Não consegui desconectar. Tente de novo com internet.'); }
   };
   const ultima = (o) => nuvem.revisoes.find((r) => r.origem === o), conf = (titulo, o) => { const r = ultima(o); return r && el('div', { class: 'item' }, duasLinhas(titulo, `${momento(Date.parse(r.inicio))}, ${r.ok ? 'tudo certo' : `falhou: ${r.erro}`}`)); };
   return el('div', {},
-    el('section', { class: 'bloco' }, el('h2', {}, 'Google Drive'), el('div', { class: 'item' }, duasLinhas(...texto), fora ? linkBt('Entrar', 'ambar', '/google/entrar') : bt('Enviar agora', '', () => sincronizar(), { disabled: s === 'enviando' })),
+    el('section', { class: 'bloco' }, el('h2', {}, 'Google'), el('div', { class: 'item' }, duasLinhas(...texto), fora ? linkBt('Entrar', 'ambar', '/google/entrar') : bt('Enviar agora', '', () => sincronizar(), { disabled: s === 'enviando' })),
+      !fora && el('div', { class: 'item' }, duasLinhas('Agenda pessoal e Family', nuvem.agendaErro ? `Não conferi: ${nuvem.agendaErro}. Tento de novo sozinho` : nuvem.agendaAte ? `Conferida ${minuscula(momento(nuvem.agendaAte))}` : 'Ainda não conferida')),
       !fora && el('div', { class: 'item' }, duasLinhas('Pasta Niloflow', 'O arquivo não tem senha própria: vale a da sua conta'), bt('Desconectar', '', desligar))),
     !fora && el('section', { class: 'bloco' }, el('h2', {}, 'Cópias de segurança'), el('div', { class: 'item' }, duasLinhas(nuvem.copias.length === 1 ? '1 cópia no Drive' : `${nuvem.copias.length} cópias no Drive`, nuvem.copia && !nuvem.copia.ok ? `A última tentativa falhou: ${nuvem.copia.erro}` : nuvem.copias.length ? `A mais nova é de ${minuscula(dataCurta(nuvem.copias[0].dia))}. Uma por dia, às 23:55` : 'A primeira sai depois do próximo envio'), nuvem.copias.length > 0 && linkBt('Restaurar', '', '#/copias'))),
     !fora && nuvem.revisoes.length > 0 && el('section', { class: 'bloco' }, el('h2', {}, 'Conferências com o app fechado'), conf('Todo dia às 23:55', '23:55'), conf('A cada 3 horas', 'a cada 3 h')));
@@ -380,7 +402,7 @@ async function telaAjustes(aviso) {
     if (await gravar(() => banco.fundir((aqui) => juntar(aqui, copia)))) { avisar('Cópia importada'); desenhar(); }
   } });
   return el('div', { style: 'display:contents' }, topo('Ajustes'), el('div', { class: 'secao-nuvem' }, secaoNuvem()),
-    el('section', { class: 'bloco' }, el('h2', {}, 'Seus dados'), el('div', { class: 'item' }, duasLinhas(`${itens.length} ${itens.length === 1 ? 'item guardado' : 'itens guardados'}`, nuvem.situacao === 'parado' ? 'Só neste iPhone' : 'Neste iPhone e no Drive')), el('div', { class: 'item' }, duasLinhas(`${exc} ${exc === 1 ? 'item excluído' : 'itens excluídos'}`, 'Dá para recuperar'), exc > 0 && linkBt('Ver', '', '#/lista/excluidos'))),
+    el('section', { class: 'bloco' }, el('h2', {}, 'Seus dados'), el('div', { class: 'item onde' }, duasLinhas(`${itens.length} ${itens.length === 1 ? 'item guardado' : 'itens guardados'}`, ondeEstao())), el('div', { class: 'item' }, duasLinhas(`${exc} ${exc === 1 ? 'item excluído' : 'itens excluídos'}`, 'Dá para recuperar'), exc > 0 && linkBt('Ver', '', '#/lista/excluidos'))),
     el('section', { class: 'bloco' }, el('h2', {}, 'Cópia em arquivo'), el('div', { class: 'item' }, duasLinhas(quando ? `Última cópia: ${minuscula(momento(quando))}` : 'Nenhuma cópia ainda', 'O arquivo não tem senha. Guarde em um lugar só seu')),
       el('div', { class: 'lado', style: 'padding-top:14px' }, bt('Exportar arquivo', '', exportar, { style: 'min-height:48px' }), bt('Importar arquivo', '', () => campo.click(), { style: 'min-height:48px' })), campo),
     el('section', { class: 'bloco' }, el('h2', {}, 'App'), el('div', { class: 'item' }, duasLinhas(`Versão ${VERSAO}`, navigator.serviceWorker?.controller ? 'Pronto para usar sem internet' : 'Preparando o uso sem internet'))));
@@ -440,7 +462,7 @@ try {
     if (trouxe) itens = await banco.todos();
     const rota = location.hash.split('/')[1] || '', escrevendo = ['novo', 'editar', 'busca'].includes(rota) || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName) || dialogo.open;
     const s = tela.querySelector('.secao-nuvem'), t = tela.querySelector('.nuvem');
-    if (s) s.replaceChildren(secaoNuvem());
+    if (s) { s.replaceChildren(secaoNuvem()); const o = tela.querySelector('.onde .apoio'); if (o) o.textContent = ondeEstao(); }
     if (t) t.textContent = textoNuvem();
     if (trouxe && rota === 'busca') tela.querySelector('#q')?.dispatchEvent(new Event('input'));
     // Chegou algo do Drive: redesenha, menos quando você está escrevendo.

@@ -1,4 +1,5 @@
 import { abrir, fechar, resumo } from './cofre.mjs';
+import { agenda } from './agenda.mjs';
 import { drive } from './drive.mjs';
 
 const G = 'https://www.googleapis.com/auth/';
@@ -26,6 +27,7 @@ async function donoAtual(env) {
 
 // A chave curta do Google vale 1 hora. Guardada só na memória, evita pedir outra a cada toque.
 let memoria = null;
+const cals = { ate: 0, cals: null };
 async function acessar(env, guardado) {
   if (memoria?.de === guardado && memoria.ate > Date.now()) return memoria.token;
   const { refresh } = await abrir(env.CHAVE_COFRE, guardado);
@@ -66,6 +68,7 @@ export async function conectar(env) {
   const q = (o) => new URLSearchParams(o);
   return {
     arquivos: drive(api, env.COFRE),
+    agenda: agenda(api, cals),
     procurar: async (nome, pasta, tipo) => (await api(`${DRIVE}/files?${q({ q: `name='${nome}' and trashed=false${pasta ? ` and '${pasta}' in parents` : ''}${tipo ? ` and mimeType='${tipo}'` : ''}`, fields: 'files(id)', pageSize: 1 })}`)).files[0]?.id,
     async pasta() {
       const tipo = 'application/vnd.google-apps.folder';
@@ -80,9 +83,6 @@ export async function conectar(env) {
     apagar: (id) => api(`${DRIVE}/files/${id}`, { method: 'DELETE' }),
     calendarios: async () => (await api(`${AGENDA}/users/me/calendarList?fields=items(id,summary,primary,accessRole)`)).items || [],
     eventos: async (cal, de, ate) => (await api(`${AGENDA}/calendars/${encodeURIComponent(cal)}/events?${q({ timeMin: de, timeMax: ate, singleEvents: true, orderBy: 'startTime', maxResults: 250, fields: 'items(id,start,end,status,transparency)' })}`)).items || [],
-    criarEvento: (cal, ev) => api(`${AGENDA}/calendars/${encodeURIComponent(cal)}/events?sendUpdates=none`, json('POST', ev)),
-    verEvento: (cal, id) => api(`${AGENDA}/calendars/${encodeURIComponent(cal)}/events/${id}`),
-    apagarEvento: (cal, id) => api(`${AGENDA}/calendars/${encodeURIComponent(cal)}/events/${id}?sendUpdates=none`, { method: 'DELETE' }),
   };
 }
 
@@ -97,6 +97,7 @@ export async function desconectar(env) {
     await env.COFRE.delete('google');
   }
   memoria = null;
+  cals.ate = 0;
   await env.COFRE.put('sessoes_desde', String(Date.now()));
   return { revogado };
 }

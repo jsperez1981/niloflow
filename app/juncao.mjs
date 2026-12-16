@@ -3,7 +3,7 @@ import { chave } from './copia.mjs';
 import { faltaDepois } from './regras.mjs';
 import { hoje as dataDe } from './tempo.mjs';
 
-export const CAMPOS = ['titulo', 'tipo', 'data', 'hora', 'duracao_min', 'prioridade', 'categoria', 'responsavel', 'recorrencia', 'valor', 'prazo', 'andamento', 'depende_de', 'estado'];
+export const CAMPOS = ['titulo', 'tipo', 'data', 'hora', 'duracao_min', 'prioridade', 'categoria', 'responsavel', 'recorrencia', 'valor', 'prazo', 'andamento', 'depende_de', 'estado', 'agenda'];
 const ordenado = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, ordenado(v[k])])) : Array.isArray(v) ? v.map(ordenado) : v);
 export const igual = (a, b) => JSON.stringify(ordenado(a ?? null)) === JSON.stringify(ordenado(b ?? null));
 const unir = (a, b) => [...new Set([...(a || []), ...(b || [])])];
@@ -22,7 +22,7 @@ function etapas(base, a, b) {
 
 // base = última versão em comum. Só vira dúvida o campo que mudou nos dois lados para valores diferentes.
 export function mesclar(base, aqui, la) {
-  const r = { ...(aqui.alterado_em >= la.alterado_em ? { ...la, ...aqui } : { ...aqui, ...la }) }, duvidas = [];
+  const r = { agenda: null, ...(aqui.alterado_em >= la.alterado_em ? { ...la, ...aqui } : { ...aqui, ...la }) }, duvidas = [];
   for (const c of CAMPOS) {
     if (igual(aqui[c], la[c]) || igual(la[c], base[c])) r[c] = aqui[c] ?? null;
     else if (igual(aqui[c], base[c])) r[c] = la[c] ?? null;
@@ -34,6 +34,7 @@ export function mesclar(base, aqui, la) {
   if (r.estado !== 'aberto') { const novo = aqui.alterado_em >= la.alterado_em ? aqui : la; for (const x of duvidas.splice(0)) r[x.campo] = novo[x.campo] ?? null; }
   r.concluido_em = r.estado === 'concluido' ? Math.max(aqui.concluido_em || 0, la.concluido_em || 0) || null : null;
   if (aqui.etapas || la.etapas) r.etapas = etapas(base.etapas, aqui.etapas, la.etapas);
+  r.agenda_vez = Math.max(aqui.agenda_vez || 0, la.agenda_vez || 0);
   r.fixos = unir(aqui.fixos, la.fixos);
   r.aceitos = unir(aqui.aceitos, la.aceitos);
   r.opcoes = { ...la.opcoes, ...aqui.opcoes };

@@ -1,5 +1,5 @@
 // Cópia em arquivo: montar, conferir e juntar. Nada aqui grava; quem grava é dados.mjs, em uma operação só.
-import { PRIORIDADES, QUEM, REPETE, TIPOS, ANDAMENTO } from './regras.mjs';
+import { AGENDAS, PRIORIDADES, QUEM, REPETE, TIPOS, ANDAMENTO } from './regras.mjs';
 import { ms, iso } from './tempo.mjs';
 
 export const LIMITE = 20e6; // 20 MB
@@ -13,7 +13,7 @@ const inteiro = (v, a, b) => Number.isInteger(v) && v >= a && v <= b;
 const id = (v) => typeof v === 'string' && /^[\w-]{1,64}$/.test(v);
 const dia = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(ms(v)) && iso(ms(v)) === v;
 const lista = (v, f, max = 500) => Array.isArray(v) && v.length <= max && v.every(f);
-const DUVIDAS = new Set(['titulo', 'tipo', 'data', 'hora', 'duracao_min', 'prioridade', 'categoria', 'responsavel', 'recorrencia', 'valor', 'prazo', 'andamento', 'depende_de', 'estado']);
+const DUVIDAS = new Set(['titulo', 'tipo', 'data', 'hora', 'duracao_min', 'prioridade', 'categoria', 'responsavel', 'recorrencia', 'valor', 'prazo', 'andamento', 'depende_de', 'estado', 'agenda']);
 const versaoValida = (v) => !!v && id(v.id) && v.item?.id === v.id && inteiro(v.versao, 1, 1e6) && momento(v.em) && texto(v.por, 100) && texto(v.resumo, 5000) && itemValido(v.item);
 const apagadoValido = (a) => id(a?.id) && momento(a.em);
 const momento = (v) => inteiro(v, 0, 8e15);
@@ -29,6 +29,7 @@ function itemValido(x) {
     && (vazio(r) || (Object.hasOwn(REPETE, r?.tipo) && (vazio(r.dias) || lista(r.dias, (d) => inteiro(d, 0, 6), 7)) && (vazio(r.dia) || inteiro(r.dia, 1, 31))))
     && ['falta', 'motivos', 'aceitos', 'fixos'].every((k) => vazio(x[k]) || lista(x[k], (v) => texto(v, 2000)))
     && (vazio(x.opcoes) || (typeof x.opcoes === 'object' && Object.entries(x.opcoes).every(([k, l]) => lista(l, k === 'data' ? dia : (v) => texto(v, 40), 20))))
+    && (vazio(x.agenda) || Object.hasOwn(AGENDAS, x.agenda)) && (vazio(x.agenda_vez) || inteiro(x.agenda_vez, 0, 1e5))
     && (vazio(x.depende_de) || id(x.depende_de)) && (vazio(x.vez_de) || id(x.vez_de)) && (vazio(x.etapas) || lista(x.etapas, (e) => id(e?.id) && texto(e.texto, 500) && typeof e.feita === 'boolean')) && (vazio(x.duvidas) || lista(x.duvidas, (d) => duvidaValida(x, d), 20));
 }
 
