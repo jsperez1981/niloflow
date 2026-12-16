@@ -1,10 +1,14 @@
 // Regras sem tela e sem banco: conflito, plano do dia, pendências e números.
 import { dataCurta, diaSemana, duracaoTexto, hoje as hojeSP, minutos, ms, proxima, SEMANA, somar } from './tempo.mjs';
+import { simples } from './entender.mjs';
 
 export const PRIORIDADES = { critica: 'Crítica', alta: 'Alta', media: 'Média', baixa: 'Baixa' };
 export const TIPOS = { compromisso: 'Compromisso', tarefa: 'Tarefa', lembrete: 'Lembrete', ideia: 'Ideia', projeto: 'Projeto' };
 export const REPETE = { diaria: 'Todo dia', semanal: 'Toda semana', mensal: 'Todo mês', trimestral: 'A cada 3 meses', anual: 'Todo ano' };
 export const QUEM = { voce: 'Você', outra: 'Outra pessoa', app: 'O app', externo: 'Resposta de fora' };
+export const ANDAMENTO = { fazer: 'A fazer', fazendo: 'Fazendo', esperando: 'Esperando resposta' };
+// Sem escolha sua, o que está com outra pessoa ou depende de fora já entra em "Esperando resposta".
+export const andamento = (x) => x.andamento || (x.responsavel === 'outra' || x.responsavel === 'externo' ? 'esperando' : 'fazer');
 const PESO = { critica: 0, alta: 1, media: 2, baixa: 3 };
 const peso = (x) => PESO[x.prioridade] ?? 4;
 
@@ -90,7 +94,7 @@ export function pendencias(itens, hoje) {
     const p = pergunta(x, hoje);
     if (p) l.push({ tipo: 'pergunta', x, titulo: x.titulo, quem: `Com você. ${p.texto}` });
     else if (x.data && x.data < hoje) l.push({ tipo: 'atraso', x, titulo: x.titulo, quem: `Com você, era para ${curto(x.data, hoje)}` });
-    else if (x.responsavel && x.responsavel !== 'voce') l.push({ tipo: 'espera', x, titulo: x.titulo, quem: x.responsavel === 'externo' ? 'Aguardando resposta de fora' : `Com ${QUEM[x.responsavel].toLowerCase()}` });
+    else if (andamento(x) === 'esperando') l.push({ tipo: 'espera', x, titulo: x.titulo, quem: x.responsavel === 'externo' ? 'Aguardando resposta de fora' : x.responsavel === 'outra' ? 'Com outra pessoa' : 'Esperando resposta' });
   }
   return l;
 }
@@ -99,20 +103,70 @@ export const GRUPOS = {
   proximos: ['Próximos', 'Nos próximos 7 dias', (x, h) => x.estado === 'aberto' && x.data > h && x.data <= somar(h, 7)],
   provisionados: ['Provisionados', 'Depois de 7 dias', (x, h) => x.estado === 'aberto' && x.data > somar(h, 7)],
   recorrentes: ['Recorrentes', 'O que se repete', (x) => x.estado === 'aberto' && !!x.recorrencia],
-  categorias: ['Categorias', 'Itens a fazer, por assunto', (x) => x.estado === 'aberto' && !!x.categoria],
   provisorios: ['Provisórios', 'Aguardando categoria', (x) => x.estado === 'aberto' && !x.categoria],
-  concluidos: ['Concluídos', 'Nos últimos 60 dias', (x, h) => x.estado === 'concluido' && hojeSP(x.concluido_em) >= somar(h, -60)],
   excluidos: ['Excluídos', 'Fora das telas, dá para recuperar', (x) => x.estado === 'excluido'],
 };
 export function doGrupo(itens, g, hoje) {
   const f = GRUPOS[g][2];
-  return itens.filter((x) => f(x, hoje)).sort((a, b) => (g === 'concluidos' ? b.concluido_em - a.concluido_em : (a.data || '9').localeCompare(b.data || '9') || (a.hora || '99').localeCompare(b.hora || '99') || peso(a) - peso(b)));
+  return itens.filter((x) => f(x, hoje)).sort(porData);
 }
+export const porData = (a, b) => (a.data || '9').localeCompare(b.data || '9') || (a.hora || '99').localeCompare(b.hora || '99') || peso(a) - peso(b);
 
 // Diz em português o que mudou entre duas versões.
 export function oQueMudou(a, b, hoje) {
-  const nome = { titulo: 'Título', tipo: 'Tipo', data: 'Data', hora: 'Horário', duracao_min: 'Duração', prioridade: 'Prioridade', categoria: 'Categoria', responsavel: 'Responsável', recorrencia: 'Repetição', valor: 'Valor', prazo: 'Prazo' };
-  const ver = { data: (v) => dataCurta(v, hoje).toLowerCase(), duracao_min: duracaoTexto, prioridade: (v) => PRIORIDADES[v].toLowerCase(), tipo: (v) => TIPOS[v].toLowerCase(), responsavel: (v) => QUEM[v].toLowerCase(), recorrencia: (v) => repeteTexto(v).toLowerCase(), valor: dinheiro, prazo: () => 'sim' };
+  const nome = { titulo: 'Título', tipo: 'Tipo', data: 'Data', hora: 'Horário', duracao_min: 'Duração', prioridade: 'Prioridade', categoria: 'Categoria', responsavel: 'Responsável', recorrencia: 'Repetição', valor: 'Valor', prazo: 'Prazo', andamento: 'Andamento', depende_de: 'Depende de' };
+  const ver = { data: (v) => dataCurta(v, hoje).toLowerCase(), duracao_min: duracaoTexto, prioridade: (v) => PRIORIDADES[v].toLowerCase(), tipo: (v) => TIPOS[v].toLowerCase(), responsavel: (v) => QUEM[v].toLowerCase(), recorrencia: (v) => repeteTexto(v).toLowerCase(), valor: dinheiro, prazo: () => 'sim', andamento: (v) => ANDAMENTO[v].toLowerCase(), depende_de: () => 'outro item' };
   const l = Object.keys(nome).filter((k) => JSON.stringify(a[k] ?? null) !== JSON.stringify(b[k] ?? null)).map((k) => { const v = b[k]; return v === null || v === undefined || v === '' || v === false ? `${nome[k]}: removido` : `${nome[k]}: ${(ver[k] || String)(v)}`; });
   return l.length ? l.join(', ') : 'Sem mudança nos dados';
+}
+
+// Quadro: categorias com a quantidade de itens abertos. null = aguardando categoria.
+export function categorias(itens) {
+  const m = new Map();
+  for (const x of abertos(itens)) m.set(x.categoria || null, (m.get(x.categoria || null) || 0) + 1);
+  return [...m].sort(([a], [b]) => (a === null) - (b === null) || a.localeCompare(b, 'pt-BR'));
+}
+export const colunas = (itens, categoria) => Object.keys(ANDAMENTO).map((k) => [k, abertos(itens).filter((x) => (x.categoria || null) === categoria && andamento(x) === k).sort(porData)]);
+
+// Só conta enquanto o outro item ainda está a fazer.
+export const trava = (x, itens) => (x.depende_de ? itens.find((i) => i.id === x.depende_de && i.estado === 'aberto') || null : null);
+// Não deixa A depender de B se B já depende de A, mesmo passando por outros.
+export function podeDepender(x, itens) {
+  const m = new Map(itens.map((i) => [i.id, i]));
+  return abertos(itens).filter((i) => {
+    for (let p = i, n = 0; p && n <= itens.length; p = m.get(p.depende_de), n++) if (p.id === x.id) return false;
+    return true;
+  }).sort((a, b) => a.titulo.localeCompare(b.titulo, 'pt-BR'));
+}
+
+// Histórico: semanas de segunda a domingo que cobrem os últimos 60 dias, da mais antiga para a atual.
+export const segunda = (d) => somar(d, -((diaSemana(d) + 6) % 7));
+export function historico(itens, hoje) {
+  const inicio = somar(hoje, -60), feitos = [], arquivo = new Map();
+  for (const x of itens) {
+    if (x.estado === 'aberto') continue;
+    const quando = x.estado === 'concluido' ? x.concluido_em : x.alterado_em, d = hojeSP(quando);
+    if (x.estado === 'concluido' && d >= inicio) feitos.push({ x, d, quando });
+    else { const k = d.slice(0, 7); if (!arquivo.has(k)) arquivo.set(k, []); arquivo.get(k).push({ x, d, quando }); }
+  }
+  const nova = (a, b) => b.quando - a.quando, semanas = [];
+  feitos.sort(nova);
+  for (let s = segunda(inicio); s <= hoje; s = somar(s, 7)) semanas.push({ de: s, ate: somar(s, 6) < hoje ? somar(s, 6) : hoje, itens: feitos.filter((f) => segunda(f.d) === s) });
+  return { total: feitos.length, semanas, arquivo: [...arquivo].sort(([a], [b]) => b.localeCompare(a)).map(([mes, l]) => ({ mes, itens: l.sort(nova) })) };
+}
+
+// Busca sem acento e por várias palavras: todas precisam aparecer, em qualquer campo.
+export function buscar(itens, texto) {
+  const palavras = simples(texto).split(/[^a-z0-9]+/).filter(Boolean);
+  if (!palavras.length) return null;
+  const achados = itens.filter((x) => { const t = simples([x.titulo, x.categoria, x.frase, ...(x.etapas || []).map((e) => e.texto)].filter(Boolean).join(' | ')); return palavras.every((p) => t.includes(p)); });
+  return { palavras, ativos: achados.filter((x) => x.estado === 'aberto').sort(porData), passados: achados.filter((x) => x.estado !== 'aberto').sort((a, b) => b.alterado_em - a.alterado_em) };
+}
+// Corta o texto em pedaços [trecho, destacado].
+export function destacar(texto, palavras) {
+  const t = simples(texto), marca = new Array(t.length).fill(false);
+  for (const p of palavras) for (let i = t.indexOf(p); i >= 0; i = t.indexOf(p, i + 1)) marca.fill(true, i, i + p.length);
+  const l = [];
+  for (let i = 0, j; i < t.length; i = j) { for (j = i + 1; j < t.length && marca[j] === marca[i]; j++); l.push([texto.slice(i, j), marca[i]]); }
+  return l;
 }

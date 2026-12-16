@@ -1,13 +1,18 @@
 // Banco no próprio aparelho. Cada mudança grava o item e a versão na mesma operação: ou vão os dois, ou nenhum.
+import { juntar } from './copia.mjs';
 import { proxima } from './tempo.mjs';
 
 let db;
 export function abrir(nome = 'niloflow') {
   return new Promise((ok, erro) => {
-    const r = indexedDB.open(nome, 1);
-    r.onupgradeneeded = () => {
-      r.result.createObjectStore('itens', { keyPath: 'id' });
-      r.result.createObjectStore('versoes', { keyPath: ['id', 'versao'] });
+    const r = indexedDB.open(nome, 2);
+    r.onupgradeneeded = (e) => {
+      if (e.oldVersion < 1) {
+        r.result.createObjectStore('itens', { keyPath: 'id' });
+        r.result.createObjectStore('versoes', { keyPath: ['id', 'versao'] });
+      }
+      // Só o código do item apagado, sem texto nenhum, para uma cópia antiga não trazer ele de volta.
+      if (e.oldVersion < 2) r.result.createObjectStore('apagados', { keyPath: 'id' });
     };
     r.onsuccess = () => { db = r.result; db.onversionchange = () => db.close(); ok(); };
     r.onerror = () => erro(r.error);
@@ -17,11 +22,11 @@ export function abrir(nome = 'niloflow') {
 
 function operar(modo, f) {
   return new Promise((ok, erro) => {
-    const t = db.transaction(['itens', 'versoes'], modo, { durability: 'strict' });
+    const t = db.transaction(['itens', 'versoes', 'apagados'], modo, { durability: 'strict' });
     let r;
     t.oncomplete = () => ok(r);
     t.onerror = t.onabort = () => erro(t.error || new Error('Não gravou'));
-    f(t.objectStore('itens'), t.objectStore('versoes'), (v) => { r = v; }, t);
+    f(t.objectStore('itens'), t.objectStore('versoes'), (v) => { r = v; }, t, t.objectStore('apagados'));
   });
 }
 const faixaDe = (id) => IDBKeyRange.bound([id, 0], [id, Infinity]);
@@ -64,9 +69,9 @@ export function concluir(id, hoje) {
         let d = proxima(a.data, a.recorrencia);
         while (d < hoje) d = proxima(d, a.recorrencia);
         gravar(i, v, vez, 'Concluído, uma vez do que se repete', 'você');
-        const b = { ...a, data: d, aceitos: [], versao: a.versao + 1, alterado_em: agora };
+        const b = { ...a, data: d, aceitos: [], andamento: null, ...(a.etapas ? { etapas: a.etapas.map((p) => ({ ...p, feita: false })) } : {}), versao: a.versao + 1, alterado_em: agora };
         gravar(i, v, b, `Vez de ${a.data.slice(8)}/${a.data.slice(5, 7)} concluída`, 'você');
-        ok({ item: b, vez: vez.id, data: a.data });
+        ok({ item: b, vez: vez.id, data: a.data, andamento: a.andamento ?? null, etapas: a.etapas });
       } else {
         const b = { ...a, estado: 'concluido', concluido_em: agora, versao: a.versao + 1, alterado_em: agora };
         gravar(i, v, b, 'Concluído', 'você');
@@ -78,19 +83,30 @@ export function concluir(id, hoje) {
 
 const tirar = (i, v, id) => { i.delete(id); v.delete(faixaDe(id)); };
 
-export function desfazerConclusao({ item, vez, data }) {
+export function desfazerConclusao({ item, vez, data, andamento, etapas }) {
   return operar('readwrite', (i, v, ok, t) => {
     i.get(item.id).onsuccess = (e) => {
       const a = e.target.result;
       if (!a) { t.abort(); return; }
       if (vez) tirar(i, v, vez);
-      gravar(i, v, { ...a, ...(vez ? { data } : { estado: 'aberto', concluido_em: null }), versao: a.versao + 1, alterado_em: Date.now() }, 'Conclusão desfeita', 'você');
+      gravar(i, v, { ...a, ...(vez ? { data, andamento, ...(etapas ? { etapas } : {}) } : { estado: 'aberto', concluido_em: null }), versao: a.versao + 1, alterado_em: Date.now() }, 'Conclusão desfeita', 'você');
     };
   });
 }
 
 // Sem volta: o item, todas as versões e as vezes já concluídas dele.
-export const apagar = (id) => operar('readwrite', (i, v) => {
-  tirar(i, v, id);
-  i.getAll().onsuccess = (e) => { for (const x of e.target.result) if (x.vez_de === id) tirar(i, v, x.id); };
+export const apagar = (id) => operar('readwrite', (i, v, ok, t, ap) => {
+  const sumir = (x) => { tirar(i, v, x); ap.put({ id: x, em: Date.now() }); };
+  sumir(id);
+  i.getAll().onsuccess = (e) => { for (const x of e.target.result) if (x.vez_de === id) sumir(x.id); };
 });
+
+const lerTudo = (i, v, ap, f) => { const r = {}; i.getAll().onsuccess = (e) => { r.itens = e.target.result; }; v.getAll().onsuccess = (e) => { r.versoes = e.target.result; }; ap.getAll().onsuccess = (e) => { r.apagados = e.target.result; f(r); }; };
+export const tudo = () => operar('readonly', (i, v, ok, t, ap) => lerTudo(i, v, ap, ok));
+// Refaz a junção com os dados do momento e grava tudo, ou nada.
+export const importar = (copia) => operar('readwrite', (i, v, ok, t, ap) => lerTudo(i, v, ap, (aqui) => {
+  const r = juntar(aqui, copia);
+  for (const { item, versoes: l } of r.gravar) { i.put(item); for (const x of l) v.put(x); }
+  for (const a of r.apagados) ap.put(a);
+  ok(r);
+}));

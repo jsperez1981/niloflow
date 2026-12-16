@@ -3,6 +3,7 @@
 @font-face{font-family:"Instrument Sans";font-weight:700;font-display:swap;src:url(fontes/instrument-sans-latin-700-normal.woff2) format("woff2")}
 :root{--fundo:#241B38;--painel:#30254A;--botao:#574680;--redondo:#3A2E55;--texto:#F4F0FB;--apoio:#C0B5D4;--lilas:#CDBDFF;--coral:#FF9C86;--coral-texto:#FFB7A6;--ambar:#FFC45E;--linha:#43365F;color-scheme:dark}
 *{box-sizing:border-box}
+[hidden]{display:none!important}
 html{background:var(--fundo);-webkit-text-size-adjust:100%}
 body{margin:0;color:var(--texto);font:15px/1.35 "Instrument Sans",system-ui,sans-serif}
 main{max-width:560px;min-height:100dvh;margin:0 auto;display:flex;flex-direction:column;overflow-wrap:anywhere}
@@ -86,3 +87,38 @@ dt{width:104px;flex:none;color:var(--apoio)}dd{flex:1;min-width:0;font-weight:60
 dialog{width:min(350px,calc(100vw - 40px));padding:22px 20px;border:0;border-radius:20px;background:var(--painel);color:var(--texto)}
 dialog::backdrop{background:rgb(18 11 32/.72)}
 dialog p{margin:8px 0 18px;color:var(--apoio)}
+
+.icones{flex:none!important;display:flex;gap:6px}
+dd a{color:var(--lilas)}
+.fichas{display:flex;gap:8px;padding:0 20px 16px;overflow-x:auto;scrollbar-width:none}
+.fichas::-webkit-scrollbar,.quadro::-webkit-scrollbar{display:none}
+.ficha{min-height:44px;padding:0 14px;flex:none;border:0;border-radius:22px;background:var(--redondo);font-weight:600;white-space:pre}
+.ficha span,.coluna h2 span{font-weight:400}
+.ficha[aria-pressed=true]{background:var(--lilas);color:var(--fundo)}
+.quadro{display:flex;gap:12px;padding:0 20px;align-items:flex-start;overflow-x:auto;scroll-snap-type:x proximity;scroll-padding:0 20px;scrollbar-width:none}
+.coluna{width:262px;flex:none;padding:14px 12px;border-radius:16px;background:var(--painel);display:flex;flex-direction:column;gap:10px;scroll-snap-align:start}
+.coluna h2{margin:0 4px 2px;font-size:17px}.coluna h2 span{color:var(--apoio)}
+.cartao{display:block;padding:14px;border-radius:12px;background:var(--fundo);color:inherit;text-decoration:none}
+.barra{margin-top:10px;height:8px;border-radius:4px;background:var(--botao);overflow:hidden}.barra div{height:8px;border-radius:4px;background:var(--lilas)}
+.campo-busca{margin:0 20px 8px;display:flex;align-items:center;gap:10px;min-height:52px;padding:0 16px;border:2px solid var(--botao);border-radius:14px;background:var(--painel)}
+.campo-busca:focus-within{border-color:var(--ambar)}
+.campo-busca svg{flex:none}.campo-busca input{flex:1;min-width:0;min-height:44px;padding:0;border:0;background:none;font-size:18px;outline:0}
+.so-leitor{position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:inset(50%)}
+mark{background:var(--botao);color:var(--texto);border-radius:4px;padding:0 3px}
+.achado{padding:14px 0}
+.semanas{display:flex;gap:2px;border-bottom:1px solid #6B5A94}
+.semanas button{flex:1;min-width:0;height:144px;padding:0;border:0;background:none;display:flex;flex-direction:column;align-items:center;justify-content:flex-end}
+.semanas b{font-size:16px;margin-bottom:4px}
+.semanas i{width:22px;max-width:80%;border-radius:4px 4px 0 0;background:#A18CDB}.semanas i.forte-b{background:#E6DEFF}
+.meses{display:grid;padding-top:6px;font-size:13px;color:var(--apoio)}.meses span{grid-row:1;white-space:nowrap}
+.grupo{margin:14px 0 0;padding-bottom:4px;border-bottom:1px solid var(--linha);font-size:14px;font-weight:600;color:var(--lilas)}
+.feita{min-height:48px;padding:6px 0;display:flex;align-items:center;gap:10px;color:inherit;text-decoration:none}
+.feita span:first-child{flex:1;min-width:0;font-size:16px;font-weight:600;line-height:1.25}
+.feita .apoio{flex:none}
+.mes{min-height:46px;display:grid;grid-template-columns:84px minmax(0,1fr) 34px;align-items:center;gap:14px;color:inherit;text-decoration:none;font-size:16px}
+.mes span:first-child{font-weight:600}.mes span:last-child{text-align:right}.mes i{display:block;height:14px;min-width:4px;border-radius:0 4px 4px 0;background:#A18CDB}
+.etapa{display:flex;align-items:center;border-bottom:1px solid var(--linha)}
+.marca{flex:1;min-width:0;min-height:48px;padding:6px 0;border:0;background:none;display:flex;align-items:center;gap:12px;text-align:left;font-size:16px;line-height:1.25}
+.marca i{width:26px;height:26px;flex:none;border:2px solid #A18CDB;border-radius:8px;display:flex;align-items:center;justify-content:center}
+.marca[aria-checked=true] i{background:var(--lilas);border-color:var(--lilas);color:var(--fundo)}.marca[aria-checked=true] span{color:var(--apoio);text-decoration:line-through}
+.tirar{width:44px;height:44px;flex:none;border:0;background:none;color:var(--apoio);display:flex;align-items:center;justify-content:center}.tirar svg{width:16px}

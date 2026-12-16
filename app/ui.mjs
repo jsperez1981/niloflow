@@ -1,47 +1,17 @@
-// Telas. Todo texto da pessoa entra como texto puro, nunca como HTML.
+// Início, registro, detalhe, edição, conflito e ajustes. Quadro, busca e histórico ficam em consultas.mjs.
 import * as banco from './dados.mjs';
 import { entender } from './entender.mjs';
-import { abertos, chaveConflito, conflitos, dinheiro, doGrupo, faltaDepois, GRUPOS, oQueMudou, pendencias, pergunta, planoDoDia, PRIORIDADES, QUEM, repeteTexto, REPETE, responder, TIPOS } from './regras.mjs';
-import { agora, dataCurta, dataLonga, duracaoTexto, hoje, horaDe, minutos, SEMANA, somar } from './tempo.mjs';
+import { abertos, ANDAMENTO, andamento, categorias, chaveConflito, conflitos, dinheiro, doGrupo, faltaDepois, GRUPOS, historico, oQueMudou, pendencias, pergunta, planoDoDia, podeDepender, PRIORIDADES, QUEM, repeteTexto, REPETE, responder, TIPOS, trava } from './regras.mjs';
+import { ler, LIMITE, montar, juntar } from './copia.mjs';
+import { telaArquivo, telaBusca, telaHistorico, telaQuadro } from './consultas.mjs';
+import { AJUSTES, bt, el, ESTADO, icone, ir, linhaItem, linkBt, LUPA, MAIS, MIC, minuscula, momento, quandoTexto, svg, TIRAR, topo as topoBase, duasLinhas } from './pecas.mjs';
+import { agora, dataCurta, dataLonga, duracaoTexto, hoje, SEMANA } from './tempo.mjs';
 
-const VERSAO = '0.4';
+const VERSAO = '0.5';
 const tela = document.getElementById('tela'), caixaAviso = document.getElementById('aviso'), dialogo = document.getElementById('pergunta');
-let itens = [], todasPendencias = false;
-
-function el(tag, attrs = {}, ...filhos) {
-  const n = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs)) {
-    if (k.startsWith('on')) n.addEventListener(k.slice(2), v);
-    else if (v === true) n.setAttribute(k, '');
-    else if (v !== false && v !== null && v !== undefined) n.setAttribute(k, v);
-  }
-  n.append(...filhos.flat().filter((f) => f !== null && f !== undefined && f !== false));
-  return n;
-}
-function svg(tag, attrs, ...filhos) {
-  const n = document.createElementNS('http://www.w3.org/2000/svg', tag);
-  for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
-  n.append(...filhos);
-  return n;
-}
-const icone = (d) => svg('svg', { 'aria-hidden': 'true', width: 20, height: 20, viewBox: '0 0 20 20', fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, svg('path', { d }));
-const VOLTAR = 'M12.5 4l-6 6 6 6', MIC = 'M10 2a3 3 0 0 1 3 3v4a3 3 0 0 1-6 0V5a3 3 0 0 1 3-3zM4 9.5a6 6 0 0 0 12 0M10 15.5V18';
-const AJUSTES = 'M10 7.4a2.6 2.6 0 1 0 0 5.2 2.6 2.6 0 0 0 0-5.2zM10 4.2a5.8 5.8 0 1 0 0 11.6 5.8 5.8 0 0 0 0-11.6zM10 2v2.2M10 15.8V18M2 10h2.2M15.8 10H18M4.3 4.3l1.6 1.6M14.1 14.1l1.6 1.6M4.3 15.7l1.6-1.6M14.1 5.9l1.6-1.6';
-
-const bt = (texto, classe, onclick, extra = {}) => el('button', { type: 'button', class: `bt ${classe}`, onclick, ...extra }, texto);
-const linkBt = (texto, classe, href) => el('a', { class: `bt ${classe}`, href }, texto);
-const ir = (h) => { location.hash = h; };
-const topo = (titulo, sub, volta = '#/') => el('header', { class: 'topo' }, el('a', { class: 'redondo', href: volta, 'aria-label': 'Voltar' }, icone(VOLTAR)), el('div', {}, el('h1', { tabindex: -1 }, titulo), sub && el('p', { class: 'apoio mude' }, sub)));
-const duasLinhas = (a, b) => el('div', {}, el('div', { class: 'forte' }, a), b && el('div', { class: 'apoio mude' }, b));
-const minuscula = (s) => s[0].toLowerCase() + s.slice(1);
-const quandoTexto = (x, longo) => {
-  if (!x.data) return x.hora ? `Dia a definir, às ${x.hora}` : 'Sem data';
-  const d = `${x.prazo ? 'Até ' : ''}${longo && !x.prazo ? dataLonga(x.data) : x.prazo ? minuscula(dataCurta(x.data)) : dataCurta(x.data)}`;
-  if (!x.hora) return d;
-  return x.duracao_min ? `${d}, das ${x.hora} às ${horaDe(minutos(x.hora) + x.duracao_min)}` : `${d}, às ${x.hora}`;
-};
-const momento = (t) => `${dataCurta(hoje(t))} às ${agora(t)}`;
-const ESTADO = { aberto: 'a fazer', concluido: 'concluído', excluido: 'excluído' };
+let itens = [], todasPendencias = false, origem = '#/';
+// No detalhe, Voltar leva para a tela de onde você veio.
+const topo = (titulo, sub, volta = '#/') => topoBase(titulo, sub, volta);
 
 // Avisos curtos embaixo. Com ação, ficam mais tempo na tela.
 let relogio;
@@ -52,11 +22,11 @@ function avisar(texto, acao, aoTocar) {
   caixaAviso.append(n);
   relogio = setTimeout(() => n.remove(), acao ? 8000 : 4000);
 }
-function confirmar(titulo, texto, sim) {
+function confirmar(titulo, texto, sim, cor = 'coral') {
   return new Promise((ok) => {
     const fim = (v) => { dialogo.close(); ok(v); };
     dialogo.oncancel = () => ok(false);
-    dialogo.replaceChildren(el('h2', {}, titulo), el('p', {}, texto), el('div', { class: 'lado' }, bt('Voltar', '', () => fim(false)), bt(sim, 'coral', () => fim(true))));
+    dialogo.replaceChildren(el('h2', {}, titulo), el('p', {}, texto), el('div', { class: 'lado' }, bt('Voltar', '', () => fim(false)), bt(sim, cor, () => fim(true))));
     dialogo.showModal();
   });
 }
@@ -111,15 +81,16 @@ function telaInicio() {
   const mostra = todasPendencias ? pend : pend.slice(0, 4), resto = pend.length - mostra.length;
   const d = dataLonga(h).replace('Hoje, ', ''), dia = SEMANA[new Date(`${h}T12:00:00Z`).getUTCDay()];
   return el('div', { class: 'inicio', style: 'display:contents' },
-    el('header', { class: 'topo', style: 'align-items:flex-start' }, el('div', {}, el('h1', { tabindex: -1 }, `${dia[0].toUpperCase()}${dia.slice(1)}, ${d}`), el('p', { class: 'apoio', style: 'margin-top:6px' }, 'Salvo só neste iPhone')), el('a', { class: 'redondo', href: '#/ajustes', 'aria-label': 'Ajustes' }, icone(AJUSTES))),
+    el('header', { class: 'topo', style: 'align-items:flex-start;gap:8px' }, el('div', {}, el('h1', { tabindex: -1, style: 'font-size:22px' }, `${dia[0].toUpperCase()}${dia.slice(1)}, ${d}`), el('p', { class: 'apoio', style: 'margin-top:6px' }, 'Salvo só neste iPhone')), el('div', { class: 'icones' }, el('a', { class: 'redondo', href: '#/busca', 'aria-label': 'Buscar' }, icone(LUPA)), el('a', { class: 'redondo', href: '#/ajustes', 'aria-label': 'Ajustes' }, icone(AJUSTES)))),
     plano.length ? rioDoDia(plano, bate) : el('section', { class: 'vazio' }, el('p', { class: 'nome' }, 'Nada para hoje'), el('p', { class: 'apoio', style: 'margin-top:4px' }, abertos(itens).length ? 'O que você tem para depois está na visão geral.' : 'Toque em Novo registro e fale ou escreva o que precisa fazer.')),
     pend.length > 0 && el('section', { class: 'painel', style: 'flex:none;padding-bottom:10px' }, el('h2', { style: 'margin-bottom:4px' }, pend.length === 1 ? '1 pendência' : `${pend.length} pendências`),
       mostra.map((p) => el('div', { class: 'linha' }, duasLinhas(p.titulo, p.quem), botao(p))),
       resto > 0 && bt(resto === 1 ? 'Ver mais 1' : `Ver mais ${resto}`, 'largo', () => { todasPendencias = true; desenhar(); }, { style: 'margin:6px 0' })),
-    el('section', { class: 'numeros' }, el('h2', {}, 'Visão geral'), ['proximos', 'provisionados', 'recorrentes', 'categorias', 'provisorios', 'concluidos'].map((g) => {
-      const l = doGrupo(itens, g, h), n = g === 'categorias' ? new Set(l.map((x) => x.categoria)).size : l.length;
-      return el('a', { href: `#/lista/${g}` }, el('b', {}, String(n)), el('span', {}, GRUPOS[g][0]));
-    })),
+    el('section', { class: 'numeros' }, el('h2', {}, 'Visão geral'),
+      [...['proximos', 'provisionados', 'recorrentes'].map((g) => [doGrupo(itens, g, h).length, GRUPOS[g][0], `#/lista/${g}`]),
+        [categorias(itens).filter(([c]) => c).length, 'Categorias', '#/quadro'], [doGrupo(itens, 'provisorios', h).length, GRUPOS.provisorios[0], '#/lista/provisorios'], [historico(itens, h).total, 'Concluídos', '#/historico']]
+        .map(([n, nome, href]) => el('a', { href }, el('b', {}, String(n)), el('span', {}, nome)))),
+    el('div', { class: 'lado', style: 'padding:6px 20px 12px' }, linkBt('Quadro', '', '#/quadro'), linkBt('Histórico', '', '#/historico')),
     el('div', { class: 'fixo' }, linkBt('Novo registro', 'ambar largo', '#/novo')));
 }
 
@@ -185,42 +156,81 @@ function telaNovo() {
   return el('div', { style: 'display:contents' }, topo('Novo registro'), el('section', { style: 'padding:4px 20px 22px' }, el('label', { for: 'texto', style: 'margin:0 0 8px' }, 'Fale ou digite'), campo, andamento, mic, salvar), painel);
 }
 
-const linhaItem = (x) => el('a', { class: 'item', href: `#/item/${x.id}` }, duasLinhas(x.titulo, x.estado === 'concluido' ? `Concluído ${minuscula(momento(x.concluido_em))}` : [quandoTexto(x), x.recorrencia && minuscula(repeteTexto(x.recorrencia))].filter(Boolean).join(', ')), x.prioridade && el('em', {}, PRIORIDADES[x.prioridade]));
-
 function telaLista(g) {
   if (!GRUPOS[g]) return telaInicio();
   const l = doGrupo(itens, g, hoje()), [nome, sub] = GRUPOS[g];
-  const corpo = g === 'categorias' ? [...new Set(l.map((x) => x.categoria))].sort((a, b) => a.localeCompare(b, 'pt-BR')).map((c) => [el('h2', {}, c), l.filter((x) => x.categoria === c).map(linhaItem)]) : l.map(linhaItem);
-  return el('div', { style: 'display:contents' }, topo(nome, sub, g === 'excluidos' ? '#/ajustes' : '#/'), el('section', { class: 'bloco lista', style: 'padding-bottom:40px' }, l.length ? corpo : el('p', { class: 'apoio', style: 'font-size:16px' }, g === 'categorias' ? 'Nenhuma categoria ainda. Para criar, abra um item, toque em Editar e escreva a categoria.' : 'Nada aqui agora.')));
+  return el('div', { style: 'display:contents' }, topo(nome, sub, g === 'excluidos' ? '#/ajustes' : '#/'), el('section', { class: 'bloco lista', style: 'padding-bottom:40px' }, l.length ? l.map(linhaItem) : el('p', { class: 'apoio', style: 'font-size:16px' }, 'Nada aqui agora.')));
+}
+
+// Versões do item. Refeita sozinha quando uma etapa muda, sem mexer no resto da tela.
+async function secaoVersoes(id, todas = false) {
+  const l = await banco.versoes(id), alto = 76, vs = todas || l.length <= 5 ? l : l.slice(0, 4);
+  const rio = svg('svg', { 'aria-hidden': 'true', width: 44, height: vs.length * alto, viewBox: `0 0 44 ${vs.length * alto}`, fill: 'none' }, svg('path', { d: caminhoRio(vs.length, alto, 38, true, 12, 32), stroke: '#A18CDB', 'stroke-width': 14, 'stroke-linecap': 'round' }));
+  vs.forEach((v, i) => rio.append(svg('circle', { cx: i % 2 ? 32 : 12, cy: 38 + i * alto, ...(i ? { r: 4, fill: '#241B38' } : { r: 9, fill: '#30254A', stroke: '#E6DEFF', 'stroke-width': 5 }) })));
+  const restaurar = async (v) => {
+    const ok = await gravar(() => banco.alterar(id, () => ({ andamento: null, depende_de: null, etapas: null, ...v.item, ...(v.item.estado === 'excluido' ? { estado: 'aberto' } : {}) }), `Voltou para a versão ${v.versao}`));
+    if (ok) { avisar('Restaurado. A versão anterior continua na lista.'); desenhar(); }
+  };
+  const caixa = el('div', { 'data-total': l.length }, el('div', { class: 'versoes' }, rio, vs.map((v, i) => el('div', { class: 'linha versao' }, duasLinhas(v.resumo, `${momento(v.em)}, por ${v.por}${i ? '' : '. Versão atual'}`), i > 0 && bt('Restaurar', '', () => restaurar(v), { style: 'padding:0 12px', 'aria-label': `Restaurar versão ${v.versao}` })))));
+  if (vs.length < l.length) caixa.append(bt(`Ver as outras ${l.length - vs.length}`, 'largo', async () => caixa.replaceChildren(...(await secaoVersoes(id, true)).childNodes), { style: 'margin-top:8px' }));
+  return caixa;
+}
+
+// Etapas: marcar, incluir e tirar. O campo continua aberto para escrever várias seguidas.
+function secaoEtapas(id, mudou) {
+  const lista = el('div', {}), conta = el('span', { class: 'apoio', style: 'font-size:15px' });
+  const campo = el('input', { type: 'text', maxlength: 200, 'aria-label': 'Nova etapa', placeholder: 'Nova etapa', enterkeyhint: 'done', autocomplete: 'off' });
+  const atual = () => itens.find((i) => i.id === id)?.etapas || [];
+  const mexer = async (f, resumo) => { if (!await gravar(() => banco.alterar(id, (a) => ({ etapas: f(a.etapas || []) }), resumo))) return false; pintar(); mudou(); return true; };
+  function pintar() {
+    const l = atual();
+    conta.textContent = l.length ? `${l.filter((e) => e.feita).length} de ${l.length}` : '';
+    lista.replaceChildren(...l.map((e) => el('div', { class: 'etapa' },
+      el('button', { type: 'button', class: 'marca', role: 'checkbox', 'aria-checked': String(e.feita), onclick: () => mexer((t) => t.map((i) => (i.id === e.id ? { ...i, feita: !e.feita } : i)), `${e.feita ? 'Etapa reaberta' : 'Etapa feita'}: ${e.texto}`) }, el('i', { 'aria-hidden': 'true' }, e.feita && icone('M4 10.5l4 4 8-9')), el('span', {}, e.texto)),
+      el('button', { type: 'button', class: 'tirar', 'aria-label': `Tirar a etapa ${e.texto}`, onclick: () => mexer((t) => t.filter((i) => i.id !== e.id), `Etapa tirada: ${e.texto}`) }, icone(TIRAR)))));
+  }
+  pintar();
+  const form = el('form', { class: 'outro', onsubmit: async (ev) => {
+    ev.preventDefault();
+    const t = campo.value.trim().replace(/\s+/g, ' ');
+    if (!t) return;
+    campo.value = '';
+    if (!await mexer((l) => [...l, { id: banco.novoId(), texto: t, feita: false }], `Etapa nova: ${t}`)) campo.value = t;
+  } }, campo, el('button', { class: 'bt', 'aria-label': 'Incluir etapa' }, icone(MAIS)));
+  return el('section', { class: 'bloco' }, el('h2', { style: 'font-size:16px;display:flex;gap:8px;align-items:baseline' }, 'Etapas', conta), lista, form);
 }
 
 async function telaItem(id) {
   const x = itens.find((i) => i.id === id);
-  if (!x) return el('div', { style: 'display:contents' }, topo('Item não encontrado'), el('p', { class: 'bloco apoio' }, 'Ele pode ter sido apagado.'));
-  const vs = await banco.versoes(id), aberto = x.estado === 'aberto', q = aberto && questao(x, () => desenhar());
+  if (!x) return el('div', { style: 'display:contents' }, topo('Item não encontrado', null, origem), el('p', { class: 'bloco apoio' }, 'Ele pode ter sido apagado.'));
+  let versoes = await secaoVersoes(id);
+  const aberto = x.estado === 'aberto', q = aberto && questao(x, () => desenhar()), preso = aberto && trava(x, itens);
   const linha = (a, b) => b && el('div', {}, el('dt', {}, a), el('dd', {}, b));
   const bate = conflitos(itens).filter((p) => p.some((i) => i.id === id)).map(([a, b]) => { const o = a.id === id ? b : a; return el('div', { class: 'bate-aviso linha' }, duasLinhas(`Bate com ${o.titulo}`, `${dataCurta(o.data)}, às ${o.hora}`), linkBt('Resolver', 'coral', `#/conflito/${a.id}/${b.id}`)); });
-  const alto = 76, rio = svg('svg', { 'aria-hidden': 'true', width: 44, height: vs.length * alto, viewBox: `0 0 44 ${vs.length * alto}`, fill: 'none' }, svg('path', { d: caminhoRio(vs.length, alto, 38, true, 12, 32), stroke: '#A18CDB', 'stroke-width': 14, 'stroke-linecap': 'round' }));
-  vs.forEach((v, i) => rio.append(svg('circle', { cx: i % 2 ? 32 : 12, cy: 38 + i * alto, ...(i ? { r: 4, fill: '#241B38' } : { r: 9, fill: '#30254A', stroke: '#E6DEFF', 'stroke-width': 5 }) })));
-  const restaurar = async (v) => {
-    const ok = await gravar(() => banco.alterar(id, () => ({ ...v.item, ...(v.item.estado === 'excluido' ? { estado: 'aberto' } : {}) }), `Voltou para a versão ${v.versao}`));
-    if (ok) { avisar('Restaurado. A versão anterior continua na lista.'); desenhar(); }
+  const refazerVersoes = async () => { const nova = await secaoVersoes(id); versoes.replaceWith(nova); versoes = nova; };
+  const concluir = async () => {
+    const eu = itens.find((i) => i.id === id), faltam = (eu.etapas || []).filter((e) => !e.feita).length, motivos = [preso && `depende de "${preso.titulo}", que ainda está a fazer`, faltam && (faltam === 1 ? 'tem 1 etapa a fazer' : `tem ${faltam} etapas a fazer`)].filter(Boolean);
+    if (motivos.length && !await confirmar('Concluir mesmo assim?', `Este item ${motivos.join(' e ')}.`, 'Concluir', 'ambar')) return;
+    const r = await gravar(() => banco.concluir(id, hoje()));
+    if (r) { avisar(r.vez ? `Feito. Próxima: ${minuscula(dataCurta(r.item.data))}` : 'Concluído', 'Desfazer', async () => { if (await gravar(() => banco.desfazerConclusao(r))) desenhar(); }); ir(origem); }
   };
-  const concluir = async () => { const r = await gravar(() => banco.concluir(id, hoje())); if (r) { avisar(r.vez ? `Feito. Próxima: ${minuscula(dataCurta(r.item.data))}` : 'Concluído', 'Desfazer', async () => { if (await gravar(() => banco.desfazerConclusao(r))) desenhar(); }); ir('#/'); } };
-  const estado = async (m, resumo, aviso, sair) => { if (await gravar(() => banco.alterar(id, () => m, resumo))) { if (sair) { avisar(aviso, 'Desfazer', async () => { if (await gravar(() => banco.alterar(id, () => ({ estado: x.estado }), 'Exclusão desfeita'))) desenhar(); }); ir('#/'); } else { avisar(aviso); desenhar(); } } };
+  const estado = async (m, resumo, aviso, sair) => { if (await gravar(() => banco.alterar(id, () => m, resumo))) { if (sair) { avisar(aviso, 'Desfazer', async () => { if (await gravar(() => banco.alterar(id, () => ({ estado: x.estado }), 'Exclusão desfeita'))) desenhar(); }); ir(origem); } else { avisar(aviso); desenhar(); } } };
   const apagar = async () => {
-    const vezes = itens.filter((i) => i.vez_de === id).length;
-    if (!await confirmar('Apagar definitivamente?', `"${x.titulo}" some deste iPhone com ${vs.length === 1 ? 'a sua versão' : `as ${vs.length} versões`}${vezes ? ` e ${vezes === 1 ? 'a vez já concluída' : `as ${vezes} vezes já concluídas`}` : ''}. Não tem volta.`, 'Apagar')) return;
-    if (await gravar(() => banco.apagar(id))) { avisar('Apagado'); ir('#/'); }
+    const vezes = itens.filter((i) => i.vez_de === id).length, n = Number(versoes.dataset.total);
+    if (!await confirmar('Apagar definitivamente?', `"${x.titulo}" some deste iPhone com ${n === 1 ? 'a sua versão' : `as ${n} versões`}${vezes ? ` e ${vezes === 1 ? 'a vez já concluída' : `as ${vezes} vezes já concluídas`}` : ''}. Não tem volta. Arquivos que você já exportou continuam com ele.`, 'Apagar')) return;
+    if (await gravar(() => banco.apagar(id))) { avisar('Apagado'); ir(origem); }
   };
-  return el('div', { style: 'display:contents' }, topo(x.titulo, `${x.tipo ? TIPOS[x.tipo] : 'Registro'}, ${ESTADO[x.estado]}`),
+  const colunas = aberto && el('section', { class: 'bloco', style: 'padding-bottom:0' }, el('h2', { style: 'font-size:16px' }, 'Andamento'), el('div', { class: 'opcoes', role: 'group', 'aria-label': 'Andamento' }, Object.entries(ANDAMENTO).map(([k, t]) => bt(k === 'esperando' ? 'Esperando' : t, '', async () => { if (andamento(x) !== k && await gravar(() => banco.alterar(id, (a) => ({ andamento: k, fixos: fixar(a, ['andamento']) }), comResumo))) desenhar(); }, { 'aria-pressed': String(andamento(x) === k) }))));
+  const etapas = aberto && (x.tipo === 'projeto' || x.etapas?.length ? secaoEtapas(id, refazerVersoes) : el('section', { class: 'bloco' }, bt('Dividir em etapas', '', (e) => { const n = secaoEtapas(id, refazerVersoes); e.currentTarget.parentElement.replaceWith(n); n.querySelector('input').focus(); })));
+  return el('div', { style: 'display:contents' }, topo(x.titulo, `${x.tipo ? TIPOS[x.tipo] : 'Registro'}, ${aberto ? ANDAMENTO[andamento(x)].toLowerCase() : ESTADO[x.estado]}`, origem),
     bate,
     q && el('section', { class: 'bloco', style: 'padding-top:4px' }, el('h2', {}, q.texto), q.caixa),
-    el('dl', { style: 'margin:6px 20px 0' }, linha('Quando', quandoTexto(x, true)), !x.hora || x.duracao_min ? null : linha('Duração', 'A definir'), linha('Prioridade', x.prioridade ? PRIORIDADES[x.prioridade] : 'Não definida'), linha('Categoria', x.categoria || 'Aguardando categoria'), linha('Está com', QUEM[x.responsavel]), linha('Repete', repeteTexto(x.recorrencia)), x.valor !== null && x.valor !== undefined && linha('Valor', dinheiro(x.valor))),
-    el('section', { class: 'bloco', style: 'padding-top:16px;padding-bottom:0' }, el('h2', { style: 'font-size:16px;margin-bottom:4px' }, 'Por que está assim'), el('p', { style: 'color:var(--apoio)' }, [...(x.fixos?.length ? ['Você ajustou este item à mão.'] : x.motivos || []), `Seu registro: "${x.frase}"`].join(' '))),
-    el('div', { class: 'lado', style: 'padding:18px 20px' }, aberto ? [bt('Concluir', 'ambar', concluir, { style: 'min-height:50px' }), linkBt('Editar', '', `#/editar/${id}`)] : bt(x.estado === 'concluido' ? 'Reabrir' : 'Recuperar', 'ambar', () => estado({ estado: 'aberto', concluido_em: null }, x.estado === 'concluido' ? 'Reaberto' : 'Recuperado', 'Voltou para a lista'), { style: 'min-height:50px' })),
-    el('section', { class: 'painel' }, el('h2', {}, 'Versões'), el('div', { class: 'versoes' }, rio, vs.map((v, i) => el('div', { class: 'linha versao' }, duasLinhas(v.resumo, `${momento(v.em)}, por ${v.por}${i ? '' : '. Versão atual'}`), i > 0 && bt('Restaurar', '', () => restaurar(v), { style: 'padding:0 12px', 'aria-label': `Restaurar versão ${v.versao}` })))),
-      el('div', { class: 'pilha' }, x.estado !== 'excluido' && [bt('Excluir', 'largo', () => estado({ estado: 'excluido' }, 'Excluído', 'Excluído', true)), el('p', { class: 'apoio' }, 'Sai das telas. Dá para recuperar em Ajustes.')], bt('Apagar definitivamente', 'vazado largo', apagar), el('p', { class: 'apoio' }, 'Remove o item e as versões. Não tem volta.'))));
+    el('dl', { style: 'margin:6px 20px 0' }, linha('Quando', quandoTexto(x, true)), !x.hora || x.duracao_min ? null : linha('Duração', 'A definir'), linha('Prioridade', x.prioridade ? PRIORIDADES[x.prioridade] : 'Não definida'), linha('Categoria', x.categoria || 'Aguardando categoria'), linha('Está com', QUEM[x.responsavel]), linha('Repete', repeteTexto(x.recorrencia)), preso && linha('Depende de', el('a', { href: `#/item/${preso.id}` }, preso.titulo)), x.valor !== null && x.valor !== undefined && linha('Valor', dinheiro(x.valor))),
+    el('section', { class: 'bloco', style: 'padding-top:16px;padding-bottom:0' }, el('h2', { style: 'font-size:16px;margin-bottom:4px' }, 'Por que está assim'), el('p', { style: 'color:var(--apoio)' }, [...(x.fixos?.length ? ['Você ajustou este item à mão.'] : x.motivos || []), x.frase && `Seu registro: "${x.frase}"`].filter(Boolean).join(' '))),
+    el('div', { class: 'lado', style: 'padding:18px 20px 8px' }, aberto ? [bt('Concluir', 'ambar', concluir, { style: 'min-height:50px' }), linkBt('Editar', '', `#/editar/${id}`)] : bt(x.estado === 'concluido' ? 'Reabrir' : 'Recuperar', 'ambar', () => estado({ estado: 'aberto', concluido_em: null }, x.estado === 'concluido' ? 'Reaberto' : 'Recuperado', 'Voltou para a lista'), { style: 'min-height:50px' })),
+    colunas, etapas,
+    el('section', { class: 'painel', style: 'margin-top:10px' }, el('h2', {}, 'Versões'), versoes,
+      el('div', { class: 'pilha' }, x.estado !== 'excluido' && [bt('Excluir', 'largo', () => estado({ estado: 'excluido' }, 'Excluído', 'Excluído', true)), el('p', { class: 'apoio' }, 'Sai das telas e fica no histórico.')], bt('Apagar definitivamente', 'vazado largo', apagar), el('p', { class: 'apoio' }, 'Remove o item e as versões. Não tem volta.'))));
 }
 
 function telaEditar(id) {
@@ -234,6 +244,8 @@ function telaEditar(id) {
   const rep = escolha('recorrencia', 'Repete', x.recorrencia?.tipo, REPETE, 'Não repete');
   const ver = () => { caixaDias.hidden = rep[1].value !== 'semanal'; caixaDias.style.display = caixaDias.hidden ? 'none' : ''; };
   rep[1].onchange = ver; ver();
+  const outros = podeDepender(x, itens), preso = trava(x, itens);
+  const dep = outros.length ? escolha('depende_de', 'Depende de', preso?.id, Object.fromEntries(outros.map((i) => [i.id, i.titulo])), 'Nada') : [];
   const cats = [...new Set(itens.map((i) => i.categoria).filter(Boolean))].sort();
   const form = el('form', { class: 'bloco', style: 'padding-top:0;padding-bottom:calc(env(safe-area-inset-bottom) + 30px)', novalidate: true, onsubmit: async (e) => {
     e.preventDefault();
@@ -243,7 +255,7 @@ function telaEditar(id) {
     if (dur !== null && !(Number.isInteger(dur) && dur >= 1 && dur <= 1440)) return avisar('A duração vai de 1 a 1440 minutos.');
     if (valor !== null && !(valor >= 0)) return avisar('Confira o valor. Exemplo: 1.250,00');
     const categoria = cats.find((c) => c.localeCompare(limpo(v.categoria), 'pt-BR', { sensitivity: 'base' }) === 0) || limpo(v.categoria) || null;
-    const m = { titulo: limpo(v.titulo), tipo: v.tipo || null, data: v.data || null, hora: v.hora || null, duracao_min: dur, prioridade: v.prioridade || null, categoria, responsavel: v.responsavel, valor };
+    const m = { titulo: limpo(v.titulo), tipo: v.tipo || null, data: v.data || null, hora: v.hora || null, duracao_min: dur, prioridade: v.prioridade || null, categoria, responsavel: v.responsavel, valor, ...('depende_de' in v ? { depende_de: v.depende_de || null } : {}), ...(v.responsavel !== x.responsavel ? { andamento: null } : {}) };
     const ok = await gravar(() => banco.alterar(id, (a) => {
       let r = null;
       if (v.recorrencia) {
@@ -262,7 +274,7 @@ function telaEditar(id) {
   el('div', { class: 'lado' }, el('div', { style: 'min-width:0' }, texto('data', 'Dia', x.data, { type: 'date' })), el('div', { style: 'min-width:0' }, texto('hora', 'Horário', x.hora, { type: 'time' }))),
   el('div', { class: 'lado' }, el('div', { style: 'min-width:0' }, texto('duracao_min', 'Duração em minutos', x.duracao_min, { inputmode: 'numeric' })), el('div', { style: 'min-width:0' }, escolha('prioridade', 'Prioridade', x.prioridade, PRIORIDADES, 'Não definida'))),
   texto('categoria', 'Categoria', x.categoria, { maxlength: 40, list: 'cats', autocomplete: 'off' }), el('datalist', { id: 'cats' }, cats.map((c) => el('option', { value: c }))),
-  escolha('responsavel', 'Está com', x.responsavel, QUEM), rep, caixaDias,
+  escolha('responsavel', 'Está com', x.responsavel, QUEM), dep, rep, caixaDias,
   texto('valor', 'Valor em reais, se tiver', x.valor !== null && x.valor !== undefined ? x.valor.toLocaleString('pt-BR', { minimumFractionDigits: 2 }) : '', { inputmode: 'decimal' }),
   el('button', { class: 'bt ambar largo', style: 'margin-top:24px' }, 'Salvar alterações'));
   return el('div', { style: 'display:contents' }, topo('Editar', null, `#/item/${id}`), form);
@@ -277,16 +289,54 @@ function telaConflito(a, b) {
     el('section', { class: 'bloco' }, bt('Manter os dois', 'ambar largo', manter), el('p', { class: 'apoio', style: 'margin-top:10px' }, 'O app nunca muda um horário sozinho.')));
 }
 
-function telaAjustes() {
-  const exc = doGrupo(itens, 'excluidos', hoje()).length;
+const ultimaCopia = { ler() { try { return Number(localStorage.getItem('niloflow-ultima-copia')) || 0; } catch { return 0; } }, gravar(t) { try { localStorage.setItem('niloflow-ultima-copia', String(t)); } catch {} } };
+
+// O arquivo fica pronto ao abrir os Ajustes, porque o iPhone só abre o compartilhar logo depois do toque.
+async function telaAjustes() {
+  const exc = doGrupo(itens, 'excluidos', hoje()).length, quando = ultimaCopia.ler();
+  const arquivo = new File([montar(await banco.tudo())], `niloflow-${hoje()}.json`, { type: 'application/json' });
+  const exportar = async () => {
+    if (navigator.canShare?.({ files: [arquivo] })) {
+      try { await navigator.share({ files: [arquivo] }); } catch (e) { if (e.name !== 'AbortError') avisar('Não consegui abrir o compartilhar. Tente de novo.'); return; }
+    } else {
+      const a = el('a', { href: URL.createObjectURL(arquivo), download: arquivo.name });
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    }
+    ultimaCopia.gravar(Date.now());
+    avisar('Cópia exportada');
+    desenhar();
+  };
+  const campo = el('input', { type: 'file', accept: '.json,application/json', hidden: true, 'aria-label': 'Arquivo da cópia', onchange: async () => {
+    const f = campo.files[0];
+    campo.value = '';
+    if (!f) return;
+    let copia, r;
+    try {
+      if (f.size > LIMITE) throw new Error('Arquivo grande demais para ser uma cópia do Niloflow.');
+      copia = ler(await f.text());
+      r = juntar(await banco.tudo(), copia);
+    } catch (e) { avisar(e.message || 'Não consegui ler o arquivo.'); return; }
+    const n = (q, um, varios) => q && `${q} ${q === 1 ? um : varios}`;
+    const barrados = n(r.barrados, 'que você apagou não volta', 'que você apagou não voltam');
+    if (!r.gravar.length) { avisar(`Nada para importar. ${barrados ? `${barrados}.` : 'Está tudo igual.'}`); return; }
+    const partes = [n(r.novos, 'item novo', 'itens novos'), n(r.atualizados, 'item mais recente na cópia', 'itens mais recentes na cópia'), n(r.guardados, 'item em que vale o do iPhone', 'itens em que vale o do iPhone'), n(r.iguais, 'igual', 'iguais'), barrados].filter(Boolean);
+    if (!await confirmar('Importar esta cópia?', `Feita ${minuscula(momento(copia.exportado_em))}. ${partes.join(', ')}. ${r.atualizados || r.guardados ? 'A outra versão fica guardada no item. ' : ''}Nada do que está aqui é apagado.`, 'Importar', 'ambar')) return;
+    if (await gravar(() => banco.importar(copia))) { avisar('Cópia importada'); desenhar(); }
+  } });
   return el('div', { style: 'display:contents' }, topo('Ajustes'),
     el('section', { class: 'bloco' }, el('h2', {}, 'Seus dados'), el('div', { class: 'item' }, duasLinhas(`${itens.length} ${itens.length === 1 ? 'item guardado' : 'itens guardados'}`, 'Só neste iPhone. Ainda sem cópia no Drive')), el('div', { class: 'item' }, duasLinhas(`${exc} ${exc === 1 ? 'item excluído' : 'itens excluídos'}`, 'Dá para recuperar'), exc > 0 && linkBt('Ver', '', '#/lista/excluidos'))),
+    el('section', { class: 'bloco' }, el('h2', {}, 'Cópia em arquivo'), el('div', { class: 'item' }, duasLinhas(quando ? `Última cópia: ${minuscula(momento(quando))}` : 'Nenhuma cópia ainda', 'O arquivo não tem senha. Guarde em um lugar só seu')),
+      el('div', { class: 'lado', style: 'padding-top:14px' }, bt('Exportar arquivo', '', exportar, { style: 'min-height:48px' }), bt('Importar arquivo', '', () => campo.click(), { style: 'min-height:48px' })), campo),
     el('section', { class: 'bloco' }, el('h2', {}, 'App'), el('div', { class: 'item' }, duasLinhas(`Versão ${VERSAO}`, navigator.serviceWorker?.controller ? 'Pronto para usar sem internet' : 'Preparando o uso sem internet'))));
 }
 
-const ROTAS = { '': telaInicio, novo: telaNovo, lista: telaLista, item: telaItem, editar: telaEditar, conflito: telaConflito, ajustes: telaAjustes };
-let desenho = 0;
+const ROTAS = { '': telaInicio, novo: telaNovo, lista: telaLista, item: telaItem, editar: telaEditar, conflito: telaConflito, ajustes: telaAjustes, quadro: () => telaQuadro(itens), busca: () => telaBusca(itens), historico: () => telaHistorico(itens), arquivo: (mes) => telaArquivo(itens, mes) };
+let desenho = 0, aberto = false;
+const guardarOrigem = () => { if (!/^#\/(item|editar|conflito)\//.test(location.hash)) origem = location.hash || '#/'; };
+guardarOrigem();
 async function desenhar(trocou) {
+  if (!aberto) return; // o banco ainda está abrindo; a primeira tela sai logo depois
   const meu = ++desenho, [, rota = '', ...args] = location.hash.slice(1).split('/');
   const n = await (ROTAS[rota] || telaInicio)(...args);
   if (meu !== desenho) return;
@@ -297,7 +347,7 @@ async function desenhar(trocou) {
 addEventListener('hashchange', () => {
   const velho = caixaAviso.querySelector('.passa');
   if (velho && Date.now() - velho.dataset.em > 400) velho.remove();
-  if (dialogo.open) dialogo.close(); todasPendencias = false; desenhar(true); });
+  if (dialogo.open) dialogo.close(); todasPendencias = false; guardarOrigem(); desenhar(true); });
 
 // Voltou para o app ou virou o minuto: a tela inicial acompanha a hora e o dia.
 const naInicial = () => ['', '#', '#/'].includes(location.hash);
@@ -329,6 +379,7 @@ async function prepararOffline() {
 try {
   await banco.abrir();
   itens = await banco.todos();
+  aberto = true;
   await desenhar();
 } catch (e) {
   tela.replaceChildren(el('section', { class: 'bloco', style: 'padding-top:80px' }, el('h1', {}, 'Não consegui abrir seus dados'), el('p', { style: 'margin:10px 0 18px' }, `Feche o app por completo e abra de novo. Nada foi apagado. (${e?.name || 'erro'})`), bt('Tentar de novo', 'ambar largo', () => location.reload())));
