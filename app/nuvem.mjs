@@ -3,6 +3,7 @@ import * as banco from './dados.mjs';
 import { lerParte } from './copia.mjs';
 import { base, comparar, externos, fimDe, lerEvento, planejar, vaiParaAgenda, valeAgenda } from './agenda.mjs';
 import { aplicarIA, preparar } from './ia.mjs';
+import { compararCom, prepararComparar, prepararOrganizar } from './ideias.mjs';
 import { oQueMudou } from './regras.mjs';
 import { juntarDrive, reunir, separar } from './juncao.mjs';
 import { hoje as dataDeHoje, somar } from './tempo.mjs';
@@ -101,25 +102,40 @@ async function ajustes(outros, est, limpar) {
 async function aplicarResposta(id, r) {
   const x = await banco.um(id);
   if (!x || x.ia !== 'fila' || x.estado !== 'aberto' || !Array.isArray(r?.partes)) return false;
-  await banco.alterar(id, (a) => aplicarIA(a, r), (a, b) => (b.dividir && !a.dividir ? 'Percebi mais de um pedido' : oQueMudou(a, b, dataDeHoje()).replace('Sem mudança nos dados', 'Conferido')), 'a IA');
+  await banco.alterar(id, (a) => aplicarIA(a, r), (a, b) => (b.dividir && !a.dividir ? 'Percebi mais de um pedido' : b.juntar && !a.juntar ? 'Parece parte de outra anotação' : oQueMudou(a, b, dataDeHoje()).replace('Sem mudança nos dados', 'Conferido')), 'a IA');
   return true;
+}
+const pedirIA = (c, corpo) => json(c, { method: 'POST', body: JSON.stringify(corpo), headers: { 'content-type': 'application/json' } });
+// A cota grátis vira à meia-noite de Londres, 21:00 em São Paulo.
+const pausa = (e) => (e.tipo === 'cota' ? { volta: Math.ceil(Date.now() / 864e5) * 864e5, erro: 'cota' } : { volta: Date.now() + 600000, erro: e.message });
+// Só quando você toca em "Organizar". Nada é gravado aqui.
+export async function organizar(titulo, notas) {
+  const p = prepararOrganizar({ titulo, notas, pessoas: nuvem.config.pessoas?.v ?? [] });
+  let r;
+  try { r = await pedirIA('/api/organizar', p.envio); } catch (e) { if (e.tipo === 'cota') nuvem.ia = pausa(e); throw e; }
+  const lido = p.ler(r);
+  if (!lido) throw falha('erro', 'A IA não conseguiu organizar sem perder nada.');
+  return lido;
 }
 // A fila da IA, com o app aberto. Se a cota acabar, espera até as 21:00.
 async function usarIA() {
   const v = (k, p) => nuvem.config[k]?.v ?? p;
   if (!v('ia', true) || Date.now() < nuvem.ia.volta) return false;
-  const { itens } = await banco.tudo(), abertos = itens.filter((x) => x.estado === 'aberto'), unicos = (k) => [...new Set(abertos.map((x) => x[k]).filter(Boolean))].slice(0, 100);
+  let { itens } = await banco.tudo();
+  const abertos = itens.filter((x) => x.estado === 'aberto'), unicos = (k) => [...new Set(abertos.map((x) => x[k]).filter(Boolean))].slice(0, 100);
   let fez = false;
   for (const x of abertos.filter((i) => i.ia === 'fila' && i.frase).slice(0, 10)) {
     const p = preparar({ frase: x.frase, categorias: unicos('categoria'), assuntos: unicos('assunto'), regras: v('regras', []), pessoas: v('pessoas', []) });
     try {
-      const r = await json('/api/ia', { method: 'POST', body: JSON.stringify(p.envio), headers: { 'content-type': 'application/json' } });
-      fez = (await aplicarResposta(x.id, p.ler(r))) || fez;
+      const r = await pedirIA('/api/ia', p.envio);
+      const lido = p.ler(r), com = lido ? compararCom(x, lido, itens) : [];
+      if (com.length) { const c = await pedirIA('/api/comparar', prepararComparar({ frase: x.frase, titulos: com.map((i) => i.titulo), pessoas: v('pessoas', []) })); lido.junto = com[c.numero - 1]?.id; }
+      fez = (await aplicarResposta(x.id, lido)) || fez;
+      itens = await banco.todos();
       nuvem.ia = { volta: 0, erro: '' };
     } catch (e) {
       if (e.tipo === 'entrar' || e.tipo === 'offline') throw e;
-      // A cota grátis vira à meia-noite de Londres, 21:00 em São Paulo.
-      nuvem.ia = e.tipo === 'cota' ? { volta: Math.ceil(Date.now() / 864e5) * 864e5, erro: 'cota' } : { volta: Date.now() + 600000, erro: e.message };
+      nuvem.ia = pausa(e);
       break;
     }
   }

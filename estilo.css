@@ -127,3 +127,7 @@ mark{background:var(--botao);color:var(--texto);border-radius:4px;padding:0 3px}
 .partes{margin:8px 0 0;padding-left:20px;font-size:16px}.partes li{margin:4px 0}.partes span{color:var(--apoio)}
 .escolhas{display:flex;flex-direction:column;gap:8px;margin-top:10px}.escolhas .bt{min-height:48px}
 .bt.contorno{background:none;border:2px solid var(--botao)}
+.organizada h3{margin:18px 0 2px;font-size:16px;color:var(--apoio);font-weight:500}.organizada .resumo{margin:10px 0 0;font-size:18px;line-height:1.35}
+.origem{border-bottom:1px solid var(--linha)}.origem summary{min-height:44px;padding:11px 24px 11px 0;position:relative;font-size:17px;line-height:1.3;cursor:pointer;list-style:none}.origem summary::-webkit-details-marker{display:none}
+.origem summary::after{content:"";position:absolute;right:4px;top:17px;width:7px;height:7px;border:solid var(--apoio);border-width:0 2px 2px 0;transform:rotate(45deg)}.origem[open] summary::after{transform:rotate(-135deg);top:21px}
+.origem p{margin:0 0 12px;color:var(--apoio);font-size:15px}.decidir summary{color:var(--coral-texto)}

@@ -82,7 +82,7 @@ export function voltar(aqui, copia, nome, agora = Date.now()) {
     const local = locais.get(x.id);
     locais.delete(x.id);
     if (!local) { r.novos++; r.gravar.push({ item: x, versoes: vLa.get(x.id) || [{ id: x.id, versao: x.versao, em: x.alterado_em, por: 'você', resumo: 'Veio da cópia', item: x }] }); continue; }
-    if ([...CAMPOS, 'etapas', 'concluido_em', 'duvidas'].every((c) => igual(local[c], x[c]))) { r.iguais++; continue; }
+    if ([...CAMPOS, 'etapas', 'concluido_em', 'duvidas', 'junto_de', 'organiza'].every((c) => igual(local[c], x[c]))) { r.iguais++; continue; }
     const item = { ...x, versao: local.versao + 1, alterado_em: Math.max(agora, local.alterado_em + 1) };
     r.voltam++;
     r.gravar.push({ item, versoes: [...(vAqui.get(x.id) || []), { id: x.id, versao: item.versao, em: item.alterado_em, por: 'você', resumo: `Voltou para a cópia de ${nome}`, item }] });

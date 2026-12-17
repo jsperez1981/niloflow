@@ -1,5 +1,5 @@
 import { CAL, EVENTO } from './agenda.mjs';
-import { registro, tratarFila } from './ia.mjs';
+import { comparar, organizar, registro, tratarFila } from './ia.mjs';
 import { ID, LIMITE, NOME, OUTRO } from './drive.mjs';
 import { aleatorio, assinar, conferir, sha256 } from './cofre.mjs';
 import { conectar, desconectar, ESCOPOS, trocarCodigo } from './google.mjs';
@@ -67,6 +67,8 @@ const ROTAS = {
     return resp(await (await ler(env)).gravar({ nome, corpo, esperado: url.searchParams.get('esperado') || '', novo: url.searchParams.has('novo'), copia: url.searchParams.has('copia') ? idDe(url, 'copia') : null }));
   },
   'POST /api/ia': async (env, url, req) => resp(await registro(env, await req.json().catch(() => null))),
+  'POST /api/comparar': async (env, url, req) => resp(await comparar(env, await req.json().catch(() => null))),
+  'POST /api/organizar': async (env, url, req) => resp(await organizar(env, await req.json().catch(() => null))),
   'POST /api/copiar': async (env) => resp(await (await ler(env)).copiar(hojeSP())),
   'GET /api/agenda': async (env, url) => resp(await (await conectar(env)).agenda.ler(url.searchParams.get('de') || '', url.searchParams.get('ate') || '')),
   'GET /api/evento': async (env, url) => resp(await (await conectar(env)).agenda.ver(...eventoDe(url))),

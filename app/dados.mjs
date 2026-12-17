@@ -115,10 +115,35 @@ export const alterarVarios = (ids, mudar, resumo, por = 'você') => operar('read
   ok(true);
 });
 
+// Junta anotações a uma ideia ou projeto. Elas saem das telas, inteiras, e quem já estava nelas vem junto. Devolve como desfazer.
+export const juntarNotas = (ids, alvo) => operar('readwrite', (i, v, ok, t) => { i.getAll().onsuccess = (e) => {
+  const l = e.target.result, agora = Date.now(), antes = [];
+  if (l.find((x) => x.id === alvo)?.estado !== 'aberto' || ids.includes(alvo)) { t.abort(); return; }
+  for (const x of l) {
+    if (!(ids.includes(x.id) && x.estado === 'aberto') && !(x.estado === 'excluido' && ids.includes(x.junto_de))) continue;
+    antes.push({ id: x.id, estado: x.estado, junto_de: x.junto_de || null, juntar: x.juntar || null });
+    gravar(i, v, { ...x, estado: 'excluido', junto_de: alvo, juntar: null, versao: x.versao + 1, alterado_em: agora }, 'Juntada a outra anotação', 'você');
+  }
+  ok(antes);
+}; });
+export const separarNotas = (antes) => operar('readwrite', (i, v, ok) => {
+  for (const { id, ...m } of antes) i.get(id).onsuccess = (e) => { const a = e.target.result; if (a) gravar(i, v, { ...a, ...m, versao: a.versao + 1, alterado_em: Date.now() }, m.estado === 'aberto' ? 'Separada da outra anotação' : 'Junção desfeita', 'você'); };
+  ok(true);
+});
+// A organização aprovada é um registro à parte: some junto se uma das anotações dela for apagada de vez.
+export const guardarOrganizacao = (id, organizado, titulo) => operar('readwrite', (i, v, ok, t) => { i.get(id).onsuccess = (e) => {
+  const a = e.target.result, agora = Date.now();
+  if (a?.estado !== 'aberto') { t.abort(); return; }
+  const o = { ...novo({ titulo: 'Organização', organiza: id, organizado }, agora), estado: 'excluido' };
+  gravar(i, v, o, 'Organização aprovada', 'você');
+  if (titulo) gravar(i, v, { ...a, titulo, fixos: [...new Set([...(a.fixos || []), 'titulo'])], versao: a.versao + 1, alterado_em: agora }, 'Nome trocado ao organizar', 'você');
+  ok({ organizacao: o.id, titulo: titulo ? a.titulo : null, fixos: a.fixos || [] });
+}; });
+
 export const apagar = (id) => operar('readwrite', (i, v, ok, t, ap) => {
   const sumir = (x) => { tirar(i, v, x); ap.put({ id: x, em: Date.now(), limpar: true }); };
   sumir(id);
-  i.getAll().onsuccess = (e) => { for (const x of e.target.result) if (x.vez_de === id) sumir(x.id); };
+  i.getAll().onsuccess = (e) => { for (const x of e.target.result) if (x.vez_de === id || x.organiza === id || x.organizado?.notas.includes(id) || (x.junto_de === id && x.estado === 'excluido')) sumir(x.id); };
 });
 
 const lerTudo = (i, v, ap, f) => { const r = {}; i.getAll().onsuccess = (e) => { r.itens = e.target.result; }; v.getAll().onsuccess = (e) => { r.versoes = e.target.result; }; ap.getAll().onsuccess = (e) => { r.apagados = e.target.result; f(r); }; };

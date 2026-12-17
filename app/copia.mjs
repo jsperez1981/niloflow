@@ -31,8 +31,12 @@ function itemValido(x) {
     && (vazio(x.opcoes) || (typeof x.opcoes === 'object' && Object.entries(x.opcoes).every(([k, l]) => lista(l, k === 'data' ? dia : (v) => texto(v, 40), 20))))
     && (vazio(x.agenda) || Object.hasOwn(AGENDAS, x.agenda)) && (vazio(x.agenda_vez) || inteiro(x.agenda_vez, 0, 1e5))
     && (vazio(x.ia) || x.ia === 'fila' || x.ia === 'feita') && (vazio(x.assunto) || texto(x.assunto, 60)) && (vazio(x.dividir) || lista(x.dividir, (t) => texto(t, 2000), 10)) && (vazio(x.cancelar) || lista(x.cancelar, id, 5)) && (vazio(x.ia_sugeriu) || (typeof x.ia_sugeriu === 'object' && Object.values(x.ia_sugeriu).every((t) => texto(t, 200))))
+    && ['juntar', 'junto_de', 'organiza'].every((k) => vazio(x[k]) || id(x[k])) && (vazio(x.organizado) || organizadoValido(x.organizado))
     && (vazio(x.depende_de) || id(x.depende_de)) && (vazio(x.vez_de) || id(x.vez_de)) && (vazio(x.etapas) || lista(x.etapas, (e) => id(e?.id) && texto(e.texto, 500) && typeof e.feita === 'boolean')) && (vazio(x.duvidas) || lista(x.duvidas, (d) => duvidaValida(x, d), 20));
 }
+
+const linhaValida = (l) => texto(l?.texto, 2000) && lista(l.notas, id, 40);
+const organizadoValido = (o) => typeof o === 'object' && (vazio(o.resumo) || texto(o.resumo, 2000)) && lista(o.notas, id, 40) && lista(o.grupos, (g) => texto(g?.titulo, 200) && lista(g.linhas, linhaValida, 200), 30) && lista(o.duvidas, linhaValida, 20);
 
 // Dúvida da junção: o valor do outro lado precisa caber no campo.
 const duvidaValida = (x, d) => !!d && DUVIDAS.has(d.campo) && [d.aqui, d.la].every((v) => itemValido({ ...x, duvidas: undefined, [d.campo]: v, ...(d.campo === 'estado' ? { concluido_em: x.concluido_em || 1 } : {}) }));
@@ -59,7 +63,7 @@ export function ler(conteudo) {
   return { itens: c.itens, versoes: c.versoes, apagados: c.apagados ?? [], exportado_em: c.exportado_em };
 }
 
-export const chave = (v) => `${v.em}|${JSON.stringify({ ...v.item, versao: 0 }, Object.keys({ ...v.item }).sort().concat('tipo', 'dias', 'dia', 'id', 'texto', 'feita', 'data', 'hora', 'campo', 'aqui', 'la', 'categoria'))}`;
+export const chave = (v) => `${v.em}|${JSON.stringify({ ...v.item, versao: 0 }, Object.keys({ ...v.item }).sort().concat('tipo', 'dias', 'dia', 'id', 'texto', 'feita', 'data', 'hora', 'campo', 'aqui', 'la', 'categoria', 'resumo', 'grupos', 'duvidas', 'linhas', 'notas', 'titulo'))}`;
 const porId = (l) => { const m = new Map(); for (const v of l) { if (!m.has(v.id)) m.set(v.id, []); m.get(v.id).push(v); } return m; };
 
 // Junta as versões dos dois lados. A mais recente vira a atual e as outras ficam guardadas.

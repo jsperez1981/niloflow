@@ -21,6 +21,7 @@ export function telaQuadro(itens, espera, sugestoes = []) {
     const sub = [x.tipo === 'projeto' && TIPOS.projeto, x.recorrencia ? `Repete ${minuscula(repeteTexto(x.recorrencia))}` : x.data || x.tipo !== 'projeto' ? (x.data ? quandoTexto(x, true) : 'Sem data') : null, x.prioridade && `prioridade ${PRIORIDADES[x.prioridade].toLowerCase()}`].filter(Boolean).join(', ');
     return el('a', { class: 'cartao', href: `#/item/${x.id}` }, el('div', { class: 'forte', style: 'line-height:1.25' }, x.titulo), el('div', { class: 'apoio', style: 'margin-top:5px' }, sub),
       espera(x) && el('div', { class: 'espera' }, 'Tem pergunta esperando você'),
+      x.juntas && el('div', { style: 'margin-top:8px;font-size:14px' }, `${x.juntas.length + 1} anotações`),
       preso && el('div', { style: 'margin-top:8px;font-size:14px;color:var(--coral-texto)' }, `Depende de: ${minuscula(preso.titulo)}`),
       et.length > 0 && [el('div', { class: 'barra', 'aria-hidden': 'true' }, el('div', { style: `width:${(feitas / et.length) * 100}%` })), el('div', { style: 'margin-top:6px;font-size:14px' }, `${feitas} de ${et.length} ${et.length === 1 ? 'etapa' : 'etapas'}`)]);
   };
@@ -42,12 +43,12 @@ export function telaBusca(lista) {
   const marcado = (t, p) => destacar(t, p).map(([s, m]) => (m ? el('mark', {}, s) : s));
   // Mostra o pedaço do registro em que a palavra aparece, quando ela não está no título.
   const trecho = (x, p) => {
-    for (const t of [x.frase, ...(x.etapas || []).map((e) => e.texto)].filter(Boolean)) {
+    for (const t of [x.frase, ...(x.juntas || []), ...(x.etapas || []).map((e) => e.texto)].filter(Boolean)) {
       const l = destacar(t, p.filter((q) => !destacar(x.titulo, [q]).some((d) => d[1])));
       const i = l.findIndex((d) => d[1]);
       if (i < 0) continue;
       const ini = Math.max(0, l.slice(0, i).reduce((a, d) => a + d[0].length, 0) - 25), corte = t.slice(ini, ini + 80);
-      return [t === x.frase ? 'No registro: ' : 'Na etapa: ', ini ? '...' : '', ...marcado(corte, p), ini + 80 < t.length ? '...' : ''];
+      return [t === x.frase ? 'No registro: ' : x.juntas?.includes(t) ? 'Na anotação: ' : 'Na etapa: ', ini ? '...' : '', ...marcado(corte, p), ini + 80 < t.length ? '...' : ''];
     }
     return null;
   };

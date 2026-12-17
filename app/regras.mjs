@@ -176,7 +176,7 @@ export function historico(itens, hoje) {
 export function buscar(itens, texto) {
   const palavras = simples(texto).split(/[^a-z0-9]+/).filter(Boolean);
   if (!palavras.length) return null;
-  const achados = itens.filter((x) => { const t = simples([x.titulo, x.categoria, x.frase, ...(x.etapas || []).map((e) => e.texto)].filter(Boolean).join(' | ')); return palavras.every((p) => t.includes(p)); });
+  const achados = itens.filter((x) => { const t = simples([x.titulo, x.categoria, x.frase, ...(x.juntas || []), ...(x.etapas || []).map((e) => e.texto)].filter(Boolean).join(' | ')); return palavras.every((p) => t.includes(p)); });
   return { palavras, ativos: achados.filter((x) => x.estado === 'aberto').sort(porData), passados: achados.filter((x) => x.estado !== 'aberto').sort((a, b) => b.alterado_em - a.alterado_em) };
 }
 // Corta o texto em pedaços [trecho, destacado].
