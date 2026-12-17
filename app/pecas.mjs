@@ -26,7 +26,7 @@ export const bt = (texto, classe, onclick, extra = {}) => el('button', { type: '
 export const linkBt = (texto, classe, href) => el('a', { class: `bt ${classe}`, href }, texto);
 export const ir = (h) => { location.hash = h; };
 export const topo = (titulo, sub, volta = '#/') => el('header', { class: 'topo' }, el('a', { class: 'redondo', href: volta, 'aria-label': 'Voltar' }, icone(VOLTAR)), el('div', {}, el('h1', { tabindex: -1 }, titulo), sub && el('p', { class: 'apoio mude' }, sub)));
-export const duasLinhas = (a, b) => el('div', {}, el('div', { class: 'forte' }, a), b && el('div', { class: 'apoio mude' }, b));
+export const duasLinhas = (a, b, alerta) => el('div', {}, el('div', { class: 'forte' }, a), b && el('div', { class: 'apoio mude' }, b), alerta && el('div', { class: 'espera' }, alerta));
 export const minuscula = (s) => s[0].toLowerCase() + s.slice(1);
 export const quandoTexto = (x, longo) => {
   if (!x.data) return x.hora ? `Dia a definir, às ${x.hora}` : 'Sem data';
@@ -36,4 +36,4 @@ export const quandoTexto = (x, longo) => {
 };
 export const momento = (t) => `${dataCurta(hoje(t))} às ${agora(t)}`;
 export const ESTADO = { aberto: 'a fazer', concluido: 'concluído', excluido: 'excluído' };
-export const linhaItem = (x) => el('a', { class: 'item', href: `#/item/${x.id}` }, duasLinhas(x.titulo, x.estado === 'concluido' ? `Concluído ${minuscula(momento(x.concluido_em))}` : [quandoTexto(x), x.recorrencia && minuscula(repeteTexto(x.recorrencia))].filter(Boolean).join(', ')), x.prioridade && el('em', {}, PRIORIDADES[x.prioridade]));
+export const linhaItem = (x, espera) => el('a', { class: 'item', href: `#/item/${x.id}` }, duasLinhas(x.titulo, x.estado === 'concluido' ? `Concluído ${minuscula(momento(x.concluido_em))}` : [quandoTexto(x), x.recorrencia && minuscula(repeteTexto(x.recorrencia))].filter(Boolean).join(', '), espera && 'Tem pergunta esperando você'), x.prioridade && el('em', {}, PRIORIDADES[x.prioridade]));

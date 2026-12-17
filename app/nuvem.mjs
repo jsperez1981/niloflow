@@ -1,7 +1,8 @@
 // Leva e traz os registros do Drive. Baixa só o que mudou, junta, e envia só o arquivo que ficou diferente.
 import * as banco from './dados.mjs';
 import { lerParte } from './copia.mjs';
-import { base, comparar, externos, fimDe, lerEvento, planejar, vaiParaAgenda } from './agenda.mjs';
+import { base, comparar, externos, fimDe, lerEvento, planejar, vaiParaAgenda, valeAgenda } from './agenda.mjs';
+import { oQueMudou } from './regras.mjs';
 import { juntarDrive, reunir, separar } from './juncao.mjs';
 import { hoje as dataDeHoje, somar } from './tempo.mjs';
 
@@ -9,7 +10,7 @@ import { hoje as dataDeHoje, somar } from './tempo.mjs';
 export const NOVO_ENDERECO = 'https://niloflow-api.nilo-fluxo.workers.dev/';
 export const disponivel = !location.hostname.endsWith('.github.io');
 // situacao: 'parado' (nunca ligou), 'entrar' (a entrada venceu), 'ok', 'enviando', 'offline', 'erro'
-export const nuvem = { situacao: 'parado', ate: 0, erro: '', copias: [], revisoes: [], copia: null, eventos: [], avisos: [], agendaAte: 0, agendaErro: '' };
+export const nuvem = { situacao: 'parado', ate: 0, erro: '', copias: [], revisoes: [], copia: null, eventos: [], avisos: [], agendaAte: 0, agendaErro: '', novidade: '' };
 let aoMudar = () => {}, rodando = null, repetir = false, espera = null, tentativas = 0;
 const mudar = (m, dados = false) => { Object.assign(nuvem, m); aoMudar(dados); };
 const falha = (tipo, msg = '') => Object.assign(new Error(msg || tipo), { tipo });
@@ -75,6 +76,15 @@ async function conferirAgenda() {
     else if (evento.cancelado) p.avisos.push({ tipo: 'sumiu', item: x.id, cal, evento: { id } });
     else comparar(p, x, lerEvento(evento, cal));
   }
+  const mudaram = [];
+  for (const { x, cal, evento } of p.aceitar) {
+    const agora = await banco.um(x.id);
+    if (agora?.versao !== x.versao) { repetir = true; continue; }
+    const y = await banco.alterar(x.id, (a) => ({ ...valeAgenda(a, evento), fixos: [...new Set([...(a.fixos || []), 'titulo', 'data', 'hora', 'duracao_min'])] }), (a, b) => oQueMudou(a, b, hoje), 'a agenda');
+    mudaram.push(y.titulo);
+    repetir = true; // a versão nova também vai para o Drive
+    await json(`/api/evento?${new URLSearchParams({ cal, id: evento.id })}`, { method: 'PUT', body: JSON.stringify({ soBase: true, base: base(y) }), headers: { 'content-type': 'application/json' } });
+  }
   for (const { id, cal } of p.apagar) await json(`/api/evento?${new URLSearchParams({ cal, id })}`, { method: 'DELETE' });
   for (const { x, id, cal } of p.gravar) {
     if (!bruto[cal]) throw falha('erro', `Não achei a agenda ${cal === 'family' ? 'Family' : 'pessoal'}`);
@@ -84,7 +94,7 @@ async function conferirAgenda() {
   }
   const r = { eventos: externos(eventos), avisos: p.avisos, agendaAte: Date.now(), agendaErro: '' };
   await banco.gravarEstado('agenda', r);
-  return r;
+  return { ...r, novidade: mudaram.length === 1 ? `${mudaram[0]} mudou na agenda. Atualizei aqui` : mudaram.length ? `${mudaram.length} compromissos mudaram na agenda. Atualizei aqui` : '' };
 }
 // A resposta a "mudou na agenda" ou "sumiu da agenda", quando vale o que está no app.
 export async function valeApp(aviso) {
@@ -124,7 +134,7 @@ export function sincronizar() {
       tentativas = 0;
       mudar({ situacao: 'ok', erro: '', ate: r.ate, copias: r.copias }, r.trouxe);
       const antes = JSON.stringify([nuvem.eventos, nuvem.avisos]);
-      try { const a = await conferirAgenda(); mudar(a, JSON.stringify([a.eventos, a.avisos]) !== antes); } catch (e) { if (e.tipo === 'entrar') throw e; mudar({ agendaErro: e.tipo === 'offline' ? 'sem internet' : e.message }); if (e.tipo !== 'offline') repetirDepois = true; }
+      try { const a = await conferirAgenda(); mudar(a, !!a.novidade || JSON.stringify([a.eventos, a.avisos]) !== antes); } catch (e) { if (e.tipo === 'entrar') throw e; mudar({ agendaErro: e.tipo === 'offline' ? 'sem internet' : e.message }); if (e.tipo !== 'offline') repetirDepois = true; }
     } catch (e) {
       const tipo = e.tipo === 'entrar' ? (nuvem.ate ? 'entrar' : 'parado') : e.tipo === 'offline' ? (nuvem.ate ? 'offline' : 'parado') : 'erro';
       mudar({ situacao: tipo, erro: e.message });

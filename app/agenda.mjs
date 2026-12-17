@@ -25,7 +25,7 @@ export const vaiParaAgenda = (x, hoje) => x.estado === 'aberto' && x.tipo === 'c
 
 // eventos: os do app e os outros, de hoje em diante. O que o app quer e não achou vai para "procurar".
 export function planejar({ itens, apagados, eventos, hoje }) {
-  const r = { gravar: [], apagar: [], avisos: [], procurar: [] }, porId = new Map(itens.map((x) => [x.id, x])), sumiu = new Set(apagados.map((a) => a.id));
+  const r = { gravar: [], apagar: [], aceitar: [], avisos: [], procurar: [] }, porId = new Map(itens.map((x) => [x.id, x])), sumiu = new Set(apagados.map((a) => a.id));
   const meus = new Map(eventos.filter((e) => EVENTO.test(e.id)).map((e) => [`${e.cal} ${e.id}`, e])), usados = new Set();
   for (const x of itens) {
     if (!vaiParaAgenda(x, hoje)) continue;
@@ -40,6 +40,7 @@ export function planejar({ itens, apagados, eventos, hoje }) {
     const vez = Number(e.id.split('v')[1] || 0);
     if (vez < (x.agenda_vez || 0)) continue; // vez já concluída do que se repete
     if (x.estado === 'concluido' && e.cal === x.agenda && vez === (x.agenda_vez || 0)) continue; // feito continua na agenda
+    if (x.estado === 'aberto' && x.agenda === e.cal && !x.hora && !e.hora && x.data === e.data) continue; // virou dia inteiro no Google
     if (x.duvidas?.length) continue; // espera a sua resposta
     r.apagar.push({ id: e.id, cal: e.cal });
   }
@@ -49,7 +50,11 @@ export function comparar(r, x, e) {
   const app = base(x), google = base(e);
   if (google === app) { if (e.base !== app) r.gravar.push({ x, id: e.id, cal: e.cal }); return; }
   if (google === e.base) r.gravar.push({ x, id: e.id, cal: e.cal });
-  else r.avisos.push({ tipo: 'mudou', item: x.id, cal: e.cal, evento: { id: e.id, titulo: e.titulo, data: e.data, hora: e.hora, duracao_min: e.duracao_min } });
+  else {
+    const evento = { id: e.id, titulo: e.titulo, data: e.data, hora: e.hora, duracao_min: e.duracao_min };
+    // Mudou só no Google: o app acompanha. Mudou nos dois, ou não cabe no app: pergunta.
+    if (app === e.base && cabeNoApp(e)) r.aceitar.push({ x, cal: e.cal, evento }); else r.avisos.push({ tipo: 'mudou', item: x.id, cal: e.cal, evento });
+  }
 }
 
 // O que muda no item quando vale o que está na agenda.

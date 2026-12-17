@@ -7,7 +7,7 @@ import { conflitos, pendencias, pergunta, planoDoDia } from '../app/regras.mjs';
 const H = '2026-12-16', U = (n) => `0000000${n}-aaaa-4bbb-8ccc-dddddddddddd`;
 const x = (n, o = {}) => ({ id: U(n), titulo: `i${n}`, tipo: 'compromisso', estado: 'aberto', agenda: 'pessoal', data: '2026-12-20', hora: '10:00', duracao_min: 60, falta: [], ...o });
 const ev = (i, o = {}) => { const e = { id: idEvento(i), cal: i.agenda, item: i.id, titulo: i.titulo, data: i.data, hora: i.hora, duracao_min: i.duracao_min, ...o }; return { base: base(i), ...e }; };
-const plano = (itens, eventos, apagados = []) => { const p = planejar({ itens, eventos, apagados, hoje: H }); return [p.gravar.length, p.apagar.length, p.avisos.map((a) => a.tipo).join(), p.procurar.length]; };
+const plano = (itens, eventos, apagados = []) => { const p = planejar({ itens, eventos, apagados, hoje: H }); return [p.gravar.length, p.apagar.length, p.avisos.map((a) => a.tipo).join() + 'aceita'.repeat(p.aceitar.length), p.procurar.length]; };
 
 test('só vai o que está completo e de hoje em diante', () => {
   const sim = [x(1), x(1, { agenda: 'family' }), x(1, { data: H })], nao = [x(1, { tipo: 'tarefa' }), x(1, { agenda: null }), x(1, { agenda: 'nenhuma' }), x(1, { duracao_min: null }), x(1, { falta: ['agenda'] }), x(1, { data: '2026-12-15' }), x(1, { estado: 'concluido' }), x(1, { duvidas: [{}] }), x(1, { agenda: 'toString' })];
@@ -18,11 +18,13 @@ test('quem mudou decide o que acontece', () => {
   assert.deepEqual(plano([a], []), [0, 0, '', 1]); // não achou: procura antes de criar
   assert.deepEqual(plano([a], [ev(a)]), [0, 0, '', 0]); // igual
   assert.deepEqual(plano([novo], [ev(a)]), [1, 0, '', 0]); // mudou no app
-  assert.deepEqual(plano([a], [ev(a, { hora: '15:00' })]), [0, 0, 'mudou', 0]); // mudou no Google
+  assert.deepEqual(plano([a], [ev(a, { hora: '15:00' })]), [0, 0, 'aceita', 0]); // mudou só no Google: acompanha
+  assert.deepEqual(plano([a], [ev(a, { hora: '15:00', duracao_min: 3000 })]), [0, 0, 'mudou', 0]); // não cabe no app: pergunta
   assert.deepEqual(plano([novo], [ev(a, { hora: '15:00' })]), [0, 0, 'mudou', 0]); // nos dois
   assert.deepEqual(plano([novo], [ev(a, { hora: '11:00' })]), [1, 0, '', 0]); // nos dois, igual: só acerta a marca
-  assert.deepEqual(plano([a], [ev(a, { titulo: 'outro nome' })]), [0, 0, 'mudou', 0]);
-  assert.deepEqual(plano([a], [ev(a, { hora: null, duracao_min: null })]), [0, 0, 'mudou', 0]); // virou dia inteiro
+  assert.deepEqual(plano([a], [ev(a, { titulo: 'outro nome' })]), [0, 0, 'aceita', 0]);
+  assert.deepEqual(plano([a], [ev(a, { hora: null, duracao_min: null })]), [0, 0, 'aceita', 0]); // virou dia inteiro
+  assert.deepEqual(plano([{ ...a, hora: null, duracao_min: null }], [ev(a, { hora: null, duracao_min: null })]), [0, 0, '', 0]); // e depois de aceito, fica
 });
 test('tira da agenda só o que é do app e que você tirou', () => {
   const a = x(1);

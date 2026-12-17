@@ -48,7 +48,12 @@ export function agenda(api, lembrar) {
       const e = await api(`${await onde(cal, id)}?fields=${CAMPOS}`).catch((x) => { if (x.status === 404) return null; throw x; });
       return { evento: e && limpo(e) };
     },
-    async gravar(cal, id, { titulo, de, ate, item, base }) {
+    async gravar(cal, id, { titulo, de, ate, item, base, soBase }) {
+      // O app aceitou o que está na agenda: só anota isso, sem mexer no evento.
+      if (soBase === true && typeof base === 'string' && base && base.length <= 2000) {
+        await api(`${await onde(cal, id)}?sendUpdates=none&fields=id`, json('PATCH', { extendedProperties: { private: { base } } }));
+        return { feito: 'anotou' };
+      }
       if (![titulo, item, base].every((t) => typeof t === 'string' && t && t.length <= 2000) || !HORA.test(de) || !HORA.test(ate) || ate <= de) throw erro('Pedido inválido', 400);
       const corpo = { summary: titulo, status: 'confirmed', start: { dateTime: `${de}:00`, timeZone: FUSO, date: null }, end: { dateTime: `${ate}:00`, timeZone: FUSO, date: null }, extendedProperties: { private: { niloflow: '1', item, base } } };
       const url = await onde(cal, id);

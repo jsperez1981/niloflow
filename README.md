@@ -4,7 +4,7 @@ App pessoal de organização para iPhone. Este repositório guarda somente códi
 
 ## Situação
 
-Versão 0.7: registro por texto ou pelo ditado do teclado, plano do dia, pendências, visão geral, conflito de horário, versões e restauração, quadro, etapas, busca, histórico e cópia em arquivo. Os registros ficam no aparelho e na pasta Niloflow do Drive do dono, com 7 cópias diárias. Compromissos vão para a agenda do Google, e o Family só com confirmação. A IA entra na próxima etapa. Até lá, use só textos fictícios.
+Versão 0.8: registro por texto ou pelo ditado do teclado, plano do dia, pendências, visão geral, conflito de horário, versões e restauração, quadro, etapas, busca, histórico e cópia em arquivo. Os registros ficam no aparelho e na pasta Niloflow do Drive do dono, com 7 cópias diárias. Compromissos vão para a agenda do Google, e o Family só com confirmação. A IA entra na próxima etapa. Até lá, use só textos fictícios.
 
 ## Pastas
 

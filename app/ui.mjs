@@ -10,7 +10,7 @@ import { telaArquivo, telaBusca, telaHistorico, telaQuadro } from './consultas.m
 import { AJUSTES, bt, el, ESTADO, icone, ir, linhaItem, linkBt, LUPA, MAIS, MIC, minuscula, momento, quandoTexto, svg, TIRAR, topo as topoBase, duasLinhas } from './pecas.mjs';
 import { agora, dataCurta, dataLonga, duracaoTexto, hoje, SEMANA } from './tempo.mjs';
 
-const VERSAO = '0.7';
+const VERSAO = '0.8';
 const tela = document.getElementById('tela'), caixaAviso = document.getElementById('aviso'), dialogo = document.getElementById('pergunta');
 let itens = [], todasPendencias = false, origem = '#/';
 // No detalhe, Voltar leva para a tela de onde você veio.
@@ -111,6 +111,7 @@ function telaInicio() {
     el('div', { class: 'fixo' }, linkBt('Novo registro', 'ambar largo', '#/novo')));
 }
 
+const esperaVoce = (x) => x.estado === 'aberto' && (nuvem.avisos.some((a) => a.item === x.id) || !!pergunta(x, hoje()));
 const avisoTexto = (v) => (v.tipo === 'sumiu' ? `Foi apagado na agenda ${CALENDARIOS[v.cal]}` : `Mudou na agenda ${CALENDARIOS[v.cal]}`);
 // O que foi mexido direto no Google: o app pergunta e não recria sozinho.
 function questaoAgenda(x, depois) {
@@ -181,7 +182,7 @@ function telaNovo() {
     const novos = itens.filter((x) => x.estado === 'aberto').sort((a, b) => b.criado_em - a.criado_em).slice(0, 3);
     if (l.length) {
       painel.replaceChildren(el('h2', {}, 'Só falta um toque'), el('p', { class: 'apoio', style: 'margin:4px 0 14px;font-size:15px' }, 'Já estão salvos. Responda para completar.'), ...l.map((x) => { const q = questao(x, (n) => { avisar(pergunta(n, hoje()) ? 'Anotado. Falta mais uma resposta.' : `Pronto: ${n.titulo}, ${minuscula(quandoTexto(n))}`); pintar(n.id); }); return el('div', { class: 'questao' }, el('a', { href: `#/item/${x.id}` }, duasLinhas(`${x.titulo}${x.data || x.hora ? `, ${minuscula(quandoTexto(x))}` : ''}`, q.texto)), q.caixa); }));
-    } else painel.replaceChildren(el('h2', { style: 'margin-bottom:6px' }, novos.length ? 'Últimos registros' : 'Exemplos'), ...(novos.length ? novos.map(linhaItem) : ['Dentista dia 10 às 15h, uma hora', 'Comprar pão amanhã', 'Tirar o lixo toda terça e quinta'].map((t) => el('p', { class: 'apoio', style: 'padding:8px 0;font-size:15px' }, t))));
+    } else painel.replaceChildren(el('h2', { style: 'margin-bottom:6px' }, novos.length ? 'Últimos registros' : 'Exemplos'), ...(novos.length ? novos.map((x) => linhaItem(x, esperaVoce(x))) : ['Dentista dia 10 às 15h, uma hora', 'Comprar pão amanhã', 'Tirar o lixo toda terça e quinta'].map((t) => el('p', { class: 'apoio', style: 'padding:8px 0;font-size:15px' }, t))));
   }
   pintar();
   return el('div', { style: 'display:contents' }, topo('Novo registro'), el('section', { style: 'padding:4px 20px 22px' }, el('label', { for: 'texto', style: 'margin:0 0 8px' }, 'Fale ou digite'), campo, andamento, mic, salvar), painel);
@@ -190,7 +191,7 @@ function telaNovo() {
 function telaLista(g) {
   if (!GRUPOS[g]) return telaInicio();
   const l = doGrupo(itens, g, hoje()), [nome, sub] = GRUPOS[g];
-  return el('div', { style: 'display:contents' }, topo(nome, sub, g === 'excluidos' ? '#/ajustes' : '#/'), el('section', { class: 'bloco lista', style: 'padding-bottom:40px' }, l.length ? l.map(linhaItem) : el('p', { class: 'apoio', style: 'font-size:16px' }, 'Nada aqui agora.')));
+  return el('div', { style: 'display:contents' }, topo(nome, sub, g === 'excluidos' ? '#/ajustes' : '#/'), el('section', { class: 'bloco lista', style: 'padding-bottom:40px' }, l.length ? l.map((x) => linhaItem(x, esperaVoce(x))) : el('p', { class: 'apoio', style: 'font-size:16px' }, 'Nada aqui agora.')));
 }
 
 // Versões do item. Refeita sozinha quando uma etapa muda, sem mexer no resto da tela.
@@ -202,7 +203,7 @@ async function secaoVersoes(id, todas = false) {
     const ok = await gravar(() => banco.alterar(id, () => ({ andamento: null, depende_de: null, etapas: null, duvidas: null, ...v.item, ...(v.item.estado === 'excluido' ? { estado: 'aberto' } : {}) }), `Voltou para a versão ${v.versao}`));
     if (ok) { avisar('Restaurado. A versão anterior continua na lista.'); desenhar(); }
   };
-  const caixa = el('div', { 'data-total': l.length }, el('div', { class: 'versoes' }, rio, vs.map((v, i) => el('div', { class: 'linha versao' }, duasLinhas(v.resumo, `${momento(v.em)}, ${v.por === 'o app' ? 'pelo app' : `por ${v.por}`}${i ? '' : '. Versão atual'}`), i > 0 && bt('Restaurar', '', () => restaurar(v), { style: 'padding:0 12px', 'aria-label': `Restaurar versão ${v.versao}` })))));
+  const caixa = el('div', { 'data-total': l.length }, el('div', { class: 'versoes' }, rio, vs.map((v, i) => el('div', { class: 'linha versao' }, duasLinhas(v.resumo, `${momento(v.em)}, ${{ 'o app': 'pelo app', 'a agenda': 'pela agenda' }[v.por] || `por ${v.por}`}${i ? '' : '. Versão atual'}`), i > 0 && bt('Restaurar', '', () => restaurar(v), { style: 'padding:0 12px', 'aria-label': `Restaurar versão ${v.versao}` })))));
   if (vs.length < l.length) caixa.append(bt(`Ver as outras ${l.length - vs.length}`, 'largo', async () => caixa.replaceChildren(...(await secaoVersoes(id, true)).childNodes), { style: 'margin-top:8px' }));
   return caixa;
 }
@@ -408,7 +409,7 @@ async function telaAjustes(aviso) {
     el('section', { class: 'bloco' }, el('h2', {}, 'App'), el('div', { class: 'item' }, duasLinhas(`Versão ${VERSAO}`, navigator.serviceWorker?.controller ? 'Pronto para usar sem internet' : 'Preparando o uso sem internet'))));
 }
 
-const ROTAS = { '': telaInicio, novo: telaNovo, lista: telaLista, item: telaItem, editar: telaEditar, conflito: telaConflito, ajustes: telaAjustes, copias: telaCopias, quadro: () => telaQuadro(itens), busca: () => telaBusca(() => itens), historico: () => telaHistorico(itens), arquivo: (mes) => telaArquivo(itens, mes) };
+const ROTAS = { '': telaInicio, novo: telaNovo, lista: telaLista, item: telaItem, editar: telaEditar, conflito: telaConflito, ajustes: telaAjustes, copias: telaCopias, quadro: () => telaQuadro(itens, esperaVoce), busca: () => telaBusca(() => itens), historico: () => telaHistorico(itens), arquivo: (mes) => telaArquivo(itens, mes) };
 let desenho = 0, aberto = false;
 const guardarOrigem = () => { if (!/^#\/(item|editar|conflito)\//.test(location.hash)) origem = location.hash || '#/'; };
 guardarOrigem();
@@ -460,6 +461,7 @@ try {
   await desenhar();
   ligar(async (trouxe) => {
     if (trouxe) itens = await banco.todos();
+    if (nuvem.novidade) { avisar(nuvem.novidade); nuvem.novidade = ''; }
     const rota = location.hash.split('/')[1] || '', escrevendo = ['novo', 'editar', 'busca'].includes(rota) || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName) || dialogo.open;
     const s = tela.querySelector('.secao-nuvem'), t = tela.querySelector('.nuvem');
     if (s) { s.replaceChildren(secaoNuvem()); const o = tela.querySelector('.onde .apoio'); if (o) o.textContent = ondeEstao(); }

@@ -10,7 +10,7 @@ const mesTexto = (m, h) => { const n = MESES[Number(m.slice(5)) - 1]; return `${
 // Lembram a escolha enquanto o app está aberto, para você voltar de um item para o mesmo lugar.
 let catAtual, rolagem = 0, termo = '', semanaAtual = null;
 
-export function telaQuadro(itens) {
+export function telaQuadro(itens, espera) {
   const cats = categorias(itens), n = cats.filter(([c]) => c).length;
   if (!cats.length) return tela(topo('Quadro', 'Nenhum item a fazer'), el('p', { class: 'bloco apoio', style: 'font-size:16px' }, 'Crie um registro e ele aparece aqui.'));
   if (!cats.some(([c]) => c === catAtual)) { catAtual = cats[0][0]; rolagem = 0; }
@@ -20,6 +20,7 @@ export function telaQuadro(itens) {
     const preso = trava(x, itens), et = x.etapas || [], feitas = et.filter((e) => e.feita).length;
     const sub = [x.tipo === 'projeto' && TIPOS.projeto, x.recorrencia ? `Repete ${minuscula(repeteTexto(x.recorrencia))}` : x.data || x.tipo !== 'projeto' ? (x.data ? quandoTexto(x, true) : 'Sem data') : null, x.prioridade && `prioridade ${PRIORIDADES[x.prioridade].toLowerCase()}`].filter(Boolean).join(', ');
     return el('a', { class: 'cartao', href: `#/item/${x.id}` }, el('div', { class: 'forte', style: 'line-height:1.25' }, x.titulo), el('div', { class: 'apoio', style: 'margin-top:5px' }, sub),
+      espera(x) && el('div', { class: 'espera' }, 'Tem pergunta esperando você'),
       preso && el('div', { style: 'margin-top:8px;font-size:14px;color:var(--coral-texto)' }, `Depende de: ${minuscula(preso.titulo)}`),
       et.length > 0 && [el('div', { class: 'barra', 'aria-hidden': 'true' }, el('div', { style: `width:${(feitas / et.length) * 100}%` })), el('div', { style: 'margin-top:6px;font-size:14px' }, `${feitas} de ${et.length} ${et.length === 1 ? 'etapa' : 'etapas'}`)]);
   };

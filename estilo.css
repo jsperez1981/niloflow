@@ -122,3 +122,4 @@ mark{background:var(--botao);color:var(--texto);border-radius:4px;padding:0 3px}
 .marca i{width:26px;height:26px;flex:none;border:2px solid #A18CDB;border-radius:8px;display:flex;align-items:center;justify-content:center}
 .marca[aria-checked=true] i{background:var(--lilas);border-color:var(--lilas);color:var(--fundo)}.marca[aria-checked=true] span{color:var(--apoio);text-decoration:line-through}
 .tirar{width:44px;height:44px;flex:none;border:0;background:none;color:var(--apoio);display:flex;align-items:center;justify-content:center}.tirar svg{width:16px}
+.espera{margin-top:4px;font-size:14px;font-weight:600;color:var(--ambar)}
