@@ -146,6 +146,13 @@ export const apagar = (id) => operar('readwrite', (i, v, ok, t, ap) => {
   i.getAll().onsuccess = (e) => { for (const x of e.target.result) if (x.vez_de === id || x.organiza === id || x.organizado?.notas.includes(id) || (x.junto_de === id && x.estado === 'excluido')) sumir(x.id); };
 });
 
+// Começar do zero: some tudo daqui na mesma operação. Ficam só os códigos, sem texto, para nada voltar de outro aparelho ou arquivo.
+export const zerar = (noGoogle) => operar('readwrite', (i, v, ok, t, ap, es) => {
+  i.getAllKeys().onsuccess = (e) => { for (const id of e.target.result) ap.put({ id, em: Date.now(), limpar: true }); i.clear(); v.clear(); ok(e.target.result.length); };
+  es.get('config').onsuccess = (e) => { const c = e.target.result?.v; if (!c) return; for (const k of Object.keys(c)) if (k !== 'ia') c[k] = { v: [], em: Math.max(Date.now(), (c[k].em || 0) + 1) }; es.put({ k: 'config', v: c }); };
+  if (noGoogle) es.put({ k: 'zerar', v: { copias: true, agenda: true } });
+});
+
 const lerTudo = (i, v, ap, f) => { const r = {}; i.getAll().onsuccess = (e) => { r.itens = e.target.result; }; v.getAll().onsuccess = (e) => { r.versoes = e.target.result; }; ap.getAll().onsuccess = (e) => { r.apagados = e.target.result; f(r); }; };
 export const tudo = () => operar('readonly', (i, v, ok, t, ap) => lerTudo(i, v, ap, ok));
 // "f" decide o que muda olhando os dados do momento; grava tudo, ou nada.

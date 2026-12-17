@@ -1,6 +1,6 @@
 // Guarda o app para abrir sem internet. Versão nova fica esperando até a pessoa tocar em Atualizar.
 const PREFIXO = 'niloflow-';
-const CACHE = PREFIXO + 'app-10';
+const CACHE = PREFIXO + 'app-11';
 const ARQUIVOS = ['./', './estilo.css', './manifest.webmanifest', './app/ui.mjs', './app/dados.mjs', './app/regras.mjs', './app/pecas.mjs', './app/consultas.mjs', './app/copia.mjs', './app/juncao.mjs', './app/nuvem.mjs', './app/agenda.mjs', './app/ia.mjs', './app/ideias.mjs', './app/privacidade.mjs', './app/entender.mjs', './app/tempo.mjs',
   './fontes/instrument-sans-latin-400-normal.woff2', './fontes/instrument-sans-latin-600-normal.woff2', './fontes/instrument-sans-latin-700-normal.woff2', './icones/180.png', './icones/192.png'];
 

@@ -44,6 +44,12 @@ export function agenda(api, lembrar) {
       }));
       return r;
     },
+    // Tudo o que o app já criou, de qualquer data.
+    async doApp() {
+      const cals = await calendarios();
+      const l = await Promise.all(Object.keys(cals).filter((c) => cals[c]).map(async (c) => (await listar(await onde(c), { privateExtendedProperty: 'niloflow=1' })).filter((e) => EVENTO.test(e.id)).map((e) => ({ cal: c, id: e.id, item: e.item }))));
+      return l.flat();
+    },
     async ver(cal, id) {
       const e = await api(`${await onde(cal, id)}?fields=${CAMPOS}`).catch((x) => { if (x.status === 404) return null; throw x; });
       return { evento: e && limpo(e) };

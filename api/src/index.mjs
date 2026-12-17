@@ -70,6 +70,8 @@ const ROTAS = {
   'POST /api/comparar': async (env, url, req) => resp(await comparar(env, await req.json().catch(() => null))),
   'POST /api/organizar': async (env, url, req) => resp(await organizar(env, await req.json().catch(() => null))),
   'POST /api/copiar': async (env) => resp(await (await ler(env)).copiar(hojeSP())),
+  'POST /api/zerar': async (env) => { const r = await (await ler(env)).zerar(); await env.COFRE.delete('copia'); return resp(r); },
+  'GET /api/agenda/app': async (env) => resp(await (await conectar(env)).agenda.doApp()),
   'GET /api/agenda': async (env, url) => resp(await (await conectar(env)).agenda.ler(url.searchParams.get('de') || '', url.searchParams.get('ate') || '')),
   'GET /api/evento': async (env, url) => resp(await (await conectar(env)).agenda.ver(...eventoDe(url))),
   'PUT /api/evento': async (env, url, req) => { const [cal, id] = eventoDe(url), corpo = await req.json().catch(() => ({})); return resp(await (await conectar(env)).agenda.gravar(cal, id, corpo || {})); },

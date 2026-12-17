@@ -85,6 +85,12 @@ export function drive(api, kv) {
       for (const d of antes.slice(COPIAS - 1)) await apagar(d.id);
       return { feita: true, dia };
     },
+    // Começar do zero: apaga de vez as cópias diárias e os dois arquivos de teste do começo do projeto.
+    async zerar() {
+      const raiz = await pasta(), copias = await pastaCopias(raiz), testes = (await filhos(raiz)).filter((f) => /^(abertos|painel)-teste\.json$/.test(f.name)), antes = copias ? await filhos(copias, ` and mimeType='${PASTA}'`) : [];
+      for (const f of [...antes, ...testes]) await apagar(f.id);
+      return { copias: antes.length };
+    },
     ultimaCopia: async () => (await dias(await pastaCopias(await pasta())))[0]?.name || null,
   };
 }

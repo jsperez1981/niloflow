@@ -12,7 +12,7 @@ import { hoje as dataDeHoje, somar } from './tempo.mjs';
 export const NOVO_ENDERECO = 'https://niloflow-api.nilo-fluxo.workers.dev/';
 export const disponivel = !location.hostname.endsWith('.github.io');
 // situacao: 'parado' (nunca ligou), 'entrar' (a entrada venceu), 'ok', 'enviando', 'offline', 'erro'
-export const nuvem = { situacao: 'parado', ate: 0, erro: '', copias: [], revisoes: [], copia: null, eventos: [], avisos: [], agendaAte: 0, agendaErro: '', novidade: '', config: {}, ia: { volta: 0, erro: '' } };
+export const nuvem = { situacao: 'parado', ate: 0, erro: '', copias: [], revisoes: [], copia: null, eventos: [], avisos: [], agendaAte: 0, agendaErro: '', novidade: '', zerando: false, config: {}, ia: { volta: 0, erro: '' } };
 let aoMudar = () => {}, rodando = null, repetir = false, espera = null, tentativas = 0;
 const mudar = (m, dados = false) => { Object.assign(nuvem, m); aoMudar(dados); };
 const falha = (tipo, msg = '') => Object.assign(new Error(msg || tipo), { tipo });
@@ -34,6 +34,9 @@ const VAZIA = JSON.stringify({ app: 'niloflow', formato: 1, itens: [], versoes: 
 const doNome = (l, nome) => l.filter((f) => f.nome === nome);
 
 async function umaVez() {
+  // Começar do zero: as cópias diárias somem antes de o resto seguir. Se cair no meio, continua daqui.
+  const z = await banco.lerEstado('zerar');
+  if (z?.copias) { await json('/api/zerar', { method: 'POST' }); await banco.gravarEstado('zerar', { ...z, copias: false }); }
   const inicio = Date.now(), { arquivos, copias, outros } = await json('/api/drive');
   const est = (await banco.lerEstado('drive')) || { vistos: {}, enviados: {}, ate: 0 };
   const novos = arquivos.filter((f) => est.vistos[f.id] !== f.md5), textos = new Map(await Promise.all(novos.map(async (f) => [f, await baixar(f.id)])));
@@ -171,9 +174,17 @@ async function conferirAgenda() {
     const agora = await banco.um(x.id);
     if (agora && agora.versao === x.versao && vaiParaAgenda(agora, hoje)) await escrever(x, cal, id); else repetir = true;
   }
+  // Começar do zero também tira os eventos antigos que o app criou. Os seus nunca entram nesta lista.
+  const zerou = !!(await banco.lerEstado('zerar'));
+  if (zerou) {
+    const sumiu = new Set(apagados.map((a) => a.id));
+    for (const { id, cal, item } of await json('/api/agenda/app')) if (sumiu.has(item)) await json(`/api/evento?${new URLSearchParams({ cal, id })}`, { method: 'DELETE' });
+    await banco.gravarEstado('zerar', null);
+    nuvem.zerando = false;
+  }
   const r = { eventos: externos(eventos), avisos: p.avisos, agendaAte: Date.now(), agendaErro: '' };
   await banco.gravarEstado('agenda', r);
-  return { ...r, novidade: mudaram.length === 1 ? `${mudaram[0]} mudou na agenda. Atualizei aqui` : mudaram.length ? `${mudaram.length} compromissos mudaram na agenda. Atualizei aqui` : '' };
+  return { ...r, zerou, novidade: mudaram.length === 1 ? `${mudaram[0]} mudou na agenda. Atualizei aqui` : mudaram.length ? `${mudaram.length} compromissos mudaram na agenda. Atualizei aqui` : '' };
 }
 // A resposta a "mudou na agenda" ou "sumiu da agenda", quando vale o que está no app.
 export async function valeApp(aviso) {
@@ -199,6 +210,22 @@ async function limparCopias(copias, ids) {
   await banco.limpou([...ids]);
 }
 
+// Só começa com tudo em dia, para não sobrar no Google algo que este iPhone ainda não viu.
+export async function zerar() {
+  const google = nuvem.ate > 0;
+  if (google) {
+    await sincronizar();
+    if (rodando) await rodando;
+    if (nuvem.situacao !== 'ok' || nuvem.agendaErro) throw falha('erro', nuvem.situacao === 'entrar' ? 'Entre no Google de novo, em Ajustes, antes de apagar.' : 'Não consegui falar com o Google agora. Nada foi apagado.');
+  }
+  const n = await banco.zerar(google);
+  nuvem.config = await banco.lerConfig();
+  if (!google) return { n, completo: true };
+  mudar({ zerando: true, avisos: [] }, true);
+  for (let i = 0; i < 3 && nuvem.zerando; i++) await sincronizar();
+  return { n, completo: !nuvem.zerando };
+}
+
 export function sincronizar() {
   clearTimeout(espera);
   if (!disponivel) return Promise.resolve();
@@ -215,7 +242,7 @@ export function sincronizar() {
       mudar({ situacao: 'ok', erro: '', ate: r.ate, copias: r.copias }, r.trouxe);
       try { if (await usarIA()) { repetir = true; mudar({}, true); } else mudar({}); } catch (e) { if (e.tipo === 'entrar') throw e; }
       const antes = JSON.stringify([nuvem.eventos, nuvem.avisos]);
-      try { const a = await conferirAgenda(); mudar(a, !!a.novidade || JSON.stringify([a.eventos, a.avisos]) !== antes); } catch (e) { if (e.tipo === 'entrar') throw e; mudar({ agendaErro: e.tipo === 'offline' ? 'sem internet' : e.message }); if (e.tipo !== 'offline') repetirDepois = true; }
+      try { const { zerou, ...a } = await conferirAgenda(); mudar(a, zerou || !!a.novidade || JSON.stringify([a.eventos, a.avisos]) !== antes); } catch (e) { if (e.tipo === 'entrar') throw e; mudar({ agendaErro: e.tipo === 'offline' ? 'sem internet' : e.message }); if (e.tipo !== 'offline') repetirDepois = true; }
     } catch (e) {
       const tipo = e.tipo === 'entrar' ? (nuvem.ate ? 'entrar' : 'parado') : e.tipo === 'offline' ? (nuvem.ate ? 'offline' : 'parado') : 'erro';
       mudar({ situacao: tipo, erro: e.message });
@@ -254,6 +281,7 @@ export async function ligar(f) {
   aoMudar = f;
   nuvem.ate = (await banco.lerEstado('drive'))?.ate || 0;
   nuvem.config = await banco.lerConfig();
+  nuvem.zerando = !!(await banco.lerEstado('zerar'));
   if (nuvem.ate) nuvem.situacao = 'enviando';
   Object.assign(nuvem, await banco.lerEstado('agenda'));
   if (nuvem.eventos.length || nuvem.avisos.length) aoMudar(true);

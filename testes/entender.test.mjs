@@ -1,7 +1,7 @@
 // node --test testes/*.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CASES, TODAY } from '../worker/public/cases.mjs';
+import { CASES, TODAY } from './frases.mjs';
 import { entender } from '../app/entender.mjs';
 import { proxima, somarMeses } from '../app/tempo.mjs';
 

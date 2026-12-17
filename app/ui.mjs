@@ -7,12 +7,12 @@ import { cabe, ideias, MAX_NOTAS, notasDe, organizacaoDe, podeEntrar, textoNota,
 import { abertos, AGENDAS, ANDAMENTO, andamento, categorias, chaveConflito, conflitos, dinheiro, doGrupo, faltaDepois, GRUPOS, historico, oQueMudou, pendencias, pergunta, planoDoDia, podeDepender, PRIORIDADES, QUEM, repeteTexto, REPETE, responder, TIPOS, trava } from './regras.mjs';
 import { ler, LIMITE, montar, juntar } from './copia.mjs';
 import { igual, voltar } from './juncao.mjs';
-import { agendar, configurar, disponivel, lerCopia, ligar, listarCopias, NOVO_ENDERECO, nuvem, organizar, sair, sincronizar, situacao, tirarAviso, valeApp } from './nuvem.mjs';
+import { agendar, configurar, disponivel, lerCopia, ligar, listarCopias, NOVO_ENDERECO, nuvem, organizar, sair, zerar, sincronizar, situacao, tirarAviso, valeApp } from './nuvem.mjs';
 import { telaArquivo, telaBusca, telaHistorico, telaQuadro } from './consultas.mjs';
 import { AJUSTES, bt, el, ESTADO, icone, ir, linhaItem, linkBt, LUPA, MAIS, MIC, minuscula, momento, quandoTexto, svg, TIRAR, topo as topoBase, duasLinhas } from './pecas.mjs';
 import { agora, dataCurta, dataLonga, duracaoTexto, hoje, SEMANA } from './tempo.mjs';
 
-const VERSAO = '0.10';
+const VERSAO = '0.11';
 const tela = document.getElementById('tela'), caixaAviso = document.getElementById('aviso'), dialogo = document.getElementById('pergunta');
 let todos = [], itens = [], todasPendencias = false, origem = '#/';
 // "todos" é o que está guardado; "itens" é o que aparece: a anotação juntada fica dentro da ideia dela.
@@ -83,6 +83,7 @@ function rioDoDia(plano, emConflito) {
 
 const conf = (k, padrao) => nuvem.config[k]?.v ?? padrao;
 const iaLigada = () => conf('ia', true);
+const iaLendo = () => (iaLigada() && nuvem.ate && ['ok', 'enviando'].includes(nuvem.situacao) && nuvem.ia.volta <= Date.now() ? itens.filter((x) => x.estado === 'aberto' && x.ia === 'fila' && x.frase).length : 0);
 const novasCategorias = () => sugestoes(itens, conf('recusadas', []));
 async function aprovarCategoria(s) {
   const ids = s.itens.map((x) => x.id);
@@ -225,7 +226,10 @@ function telaNovo() {
     pintar(novo.id);
   }, { style: 'margin-top:10px' });
   const painel = el('section', { class: 'painel chega' });
+  const lendo = el('p', { class: 'lendo', role: 'status' });
+  const pintarLendo = () => { const n = iaLendo(); lendo.hidden = !n; lendo.textContent = n ? `A IA está lendo ${n === 1 ? 'o registro' : `${n} registros`}. Se tiver pergunta, aparece aqui.` : ''; };
   function pintar(primeiro) {
+    pintarLendo();
     const l = abertos(itens).filter(esperaVoce).sort((a, b) => (b.id === primeiro) - (a.id === primeiro) || b.criado_em - a.criado_em);
     const novos = itens.filter((x) => x.estado === 'aberto').sort((a, b) => b.criado_em - a.criado_em).slice(0, 3);
     if (l.length) {
@@ -233,8 +237,9 @@ function telaNovo() {
     } else painel.replaceChildren(el('h2', { style: 'margin-bottom:6px' }, novos.length ? 'Últimos registros' : 'Exemplos'), ...(novos.length ? novos.map((x) => linhaItem(x, esperaVoce(x))) : ['Dentista dia 10 às 15h, uma hora', 'Comprar pão amanhã', 'Tirar o lixo toda terça e quinta'].map((t) => el('p', { class: 'apoio', style: 'padding:8px 0;font-size:15px' }, t))));
   }
   pintar();
+  painel.addEventListener('lendo', pintarLendo);
   painel.addEventListener('chegou', () => pintar()); // resposta da IA ou da agenda, sem mexer no que você escreve
-  return el('div', { style: 'display:contents' }, topo('Novo registro'), el('section', { style: 'padding:4px 20px 22px' }, el('label', { for: 'texto', style: 'margin:0 0 8px' }, 'Fale ou digite'), campo, andamento, mic, salvar), painel);
+  return el('div', { style: 'display:contents' }, topo('Novo registro'), el('section', { style: 'padding:4px 20px 22px' }, el('label', { for: 'texto', style: 'margin:0 0 8px' }, 'Fale ou digite'), campo, andamento, mic, salvar, lendo), painel);
 }
 
 function telaLista(g) {
@@ -306,7 +311,7 @@ async function telaItem(id) {
   return el('div', { style: 'display:contents' }, topo(x.titulo, `${x.tipo ? TIPOS[x.tipo] : 'Registro'}, ${aberto ? ANDAMENTO[andamento(x)].toLowerCase() : ESTADO[x.estado]}`, origem),
     bate,
     q && el('section', { class: 'bloco', style: 'padding-top:4px' }, el('h2', {}, q.texto), q.caixa),
-    el('dl', { style: 'margin:6px 20px 0' }, linha('Quando', quandoTexto(x, true)), !x.hora || x.duracao_min ? null : linha('Duração', 'A definir'), linha('Prioridade', x.prioridade ? PRIORIDADES[x.prioridade] : 'Não definida'), linha('Categoria', x.categoria ? `${x.categoria}${daIA(x, 'categoria') ? ', pela IA' : ''}` : x.ia === 'fila' && nuvem.ate && iaLigada() ? 'A IA vai sugerir' : 'Aguardando categoria'), linha('Está com', QUEM[x.responsavel]), x.tipo === 'compromisso' && linha('Agenda', x.agenda ? AGENDAS[x.agenda] : 'Não enviado'), linha('Repete', repeteTexto(x.recorrencia)), preso && linha('Depende de', el('a', { href: `#/item/${preso.id}` }, preso.titulo)), x.valor !== null && x.valor !== undefined && linha('Valor', dinheiro(x.valor))),
+    el('dl', { style: 'margin:6px 20px 0' }, linha('Quando', quandoTexto(x, true)), !x.hora || x.duracao_min ? null : linha('Duração', 'A definir'), linha('Prioridade', x.prioridade ? PRIORIDADES[x.prioridade] : 'Não definida'), linha('Categoria', x.categoria ? `${x.categoria}${daIA(x, 'categoria') ? ', pela IA' : ''}` : x.ia === 'fila' && nuvem.ate && iaLigada() ? (iaLendo() ? 'A IA está lendo' : 'A IA vai sugerir') : 'Aguardando categoria'), linha('Está com', QUEM[x.responsavel]), x.tipo === 'compromisso' && linha('Agenda', x.agenda ? AGENDAS[x.agenda] : 'Não enviado'), linha('Repete', repeteTexto(x.recorrencia)), preso && linha('Depende de', el('a', { href: `#/item/${preso.id}` }, preso.titulo)), x.valor !== null && x.valor !== undefined && linha('Valor', dinheiro(x.valor))),
     el('section', { class: 'bloco', style: 'padding-top:16px;padding-bottom:0' }, el('h2', { style: 'font-size:16px;margin-bottom:4px' }, 'Por que está assim'), el('p', { style: 'color:var(--apoio)' }, [...(x.fixos?.length ? ['Você ajustou este item à mão.'] : x.motivos || []), x.frase && `Seu registro: "${x.frase}"`].filter(Boolean).join(' '))),
     el('div', { class: 'lado', style: 'padding:18px 20px 8px' }, aberto ? [bt('Concluir', 'ambar', concluir, { style: 'min-height:50px' }), linkBt('Editar', '', `#/editar/${id}`)] : bt(x.estado === 'concluido' ? 'Reabrir' : 'Recuperar', 'ambar', () => estado({ estado: 'aberto', concluido_em: null, junto_de: null }, x.estado === 'concluido' ? 'Reaberto' : 'Recuperado', 'Voltou para a lista'), { style: 'min-height:50px' })),
     secaoNotas(x), colunas, etapas,
@@ -473,7 +478,7 @@ function secaoIA() {
   const nomes = conf('pessoas', []).length, regras = conf('regras', []).length, novas = conf('propostas', []).length;
   return el('section', { class: 'bloco' }, el('h2', {}, 'IA'),
     el('div', { class: 'item' }, duasLinhas(ligada ? 'Gemma, ligada' : 'Desligada', texto), bt(ligada ? 'Desligar' : 'Ligar', '', async () => { await configurar('ia', () => !ligada); avisar(ligada ? 'IA desligada' : 'IA ligada'); desenhar(); })),
-    el('div', { class: 'item' }, duasLinhas(nomes ? `${nomes} ${nomes === 1 ? 'nome escondido' : 'nomes escondidos'}` : 'Nenhum nome na lista', 'A IA recebe "Pessoa 1" no lugar deles'), linkBt('Editar', '', '#/nomes')),
+    el('div', { class: 'item' }, duasLinhas(nomes ? `${nomes} ${nomes === 1 ? 'nome escondido' : 'nomes escondidos'}` : 'Nomes escondidos: nenhum', 'A IA recebe "Pessoa 1" no lugar deles'), linkBt('Editar', '', '#/nomes')),
     el('div', { class: 'item' }, duasLinhas(regras === 1 ? '1 regra aprovada' : `${regras} regras aprovadas`, novas ? (novas === 1 ? '1 esperando você' : `${novas} esperando você`) : 'Aprendizado todo domingo às 23:55'), linkBt('Ver regras', '', '#/regras')));
 }
 function telaNomes() {
@@ -494,6 +499,27 @@ function telaAssunto(nome = '') {
   let t = ''; try { t = decodeURIComponent(nome); } catch { /* endereço estragado */ }
   const s = novasCategorias().find((x) => x.nome === t);
   return el('div', { style: 'display:contents' }, topo(s ? s.nome : 'Sugestão', s ? `${s.itens.length} itens sem categoria` : null, '#/quadro'), s ? [el('section', { class: 'bloco' }, s.itens.map((x) => linhaItem(x))), el('div', { class: 'lado', style: 'padding:14px 20px' }, bt('Aprovar', 'ambar', async () => { await aprovarCategoria(s); ir('#/quadro'); }), bt('Não criar', '', async () => { await recusarCategoria(s); ir('#/quadro'); }))] : el('p', { class: 'bloco apoio' }, 'Esta sugestão já foi respondida.'));
+}
+
+function telaZerar() {
+  const google = nuvem.ate > 0, n = todos.filter((x) => !x.organizado).length;
+  const campo = el('input', { id: 'certeza', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', oninput: () => { ok.disabled = campo.value.trim().toUpperCase() !== 'APAGAR'; } });
+  const ok = bt('Apagar tudo', 'vazado largo', async () => {
+    if (!await confirmar('Apagar tudo mesmo?', `${n === 1 ? '1 registro some' : `${n} registros somem`} para sempre.${google ? ' Deixe o app aberto até terminar.' : ''}`, 'Apagar tudo', 'vazado')) return;
+    ok.disabled = true; ok.textContent = 'Apagando...';
+    try {
+      const r = await zerar();
+      await reler();
+      rascunho.gravar(''); proposta = null;
+      avisar(r.completo ? 'Tudo apagado. Pode começar' : 'Apaguei do iPhone. O Google termina sozinho quando a internet voltar');
+      ir('#/');
+    } catch (e) { avisar(e.message || 'Não consegui apagar.'); ok.disabled = false; ok.textContent = 'Apagar tudo'; }
+  }, { disabled: true, style: 'margin-top:14px' });
+  const lista = (t, l) => [el('h2', { style: 'margin-top:18px' }, t), el('ul', { class: 'partes' }, l.map((i) => el('li', {}, i)))];
+  return el('div', { style: 'display:contents' }, topo('Começar do zero', 'Não tem volta', '#/ajustes'), el('section', { class: 'bloco', style: 'padding-bottom:40px' },
+    lista('Some', [`${n === 1 ? '1 registro' : `Todos os ${n} registros`}, com versões, excluídos e histórico`, google && 'Os arquivos e as cópias diárias no Drive', google && 'Os eventos que o Niloflow criou na agenda pessoal e no Family', 'Nomes escondidos, regras e correções da IA'].filter(Boolean)),
+    lista('Fica', [google && 'Todos os outros eventos da sua agenda', google ? 'A ligação com o Google' : 'O app instalado', 'Arquivos de cópia que você exportou. Eles não trazem de volta o que for apagado aqui'].filter(Boolean)),
+    el('label', { for: 'certeza', style: 'margin-top:22px' }, 'Para liberar, escreva APAGAR'), campo, ok));
 }
 
 async function telaCopias() {
@@ -550,13 +576,14 @@ async function telaAjustes(aviso) {
     if (await gravar(() => banco.fundir((aqui) => juntar(aqui, copia)))) { avisar('Cópia importada'); desenhar(); }
   } });
   return el('div', { style: 'display:contents' }, topo('Ajustes'), el('div', { class: 'secao-nuvem' }, secaoNuvem()),
-    el('section', { class: 'bloco' }, el('h2', {}, 'Seus dados'), el('div', { class: 'item onde' }, duasLinhas(`${itens.length} ${itens.length === 1 ? 'item guardado' : 'itens guardados'}`, ondeEstao())), el('div', { class: 'item' }, duasLinhas(`${exc} ${exc === 1 ? 'item excluído' : 'itens excluídos'}`, 'Dá para recuperar'), exc > 0 && linkBt('Ver', '', '#/lista/excluidos'))),
+    el('section', { class: 'bloco' }, el('h2', {}, 'Seus dados'), el('div', { class: 'item onde' }, duasLinhas(`${itens.length} ${itens.length === 1 ? 'item guardado' : 'itens guardados'}`, ondeEstao())), el('div', { class: 'item' }, duasLinhas(`${exc} ${exc === 1 ? 'item excluído' : 'itens excluídos'}`, 'Dá para recuperar'), exc > 0 && linkBt('Ver', '', '#/lista/excluidos')),
+      disponivel && el('div', { class: 'item' }, duasLinhas('Começar do zero', nuvem.zerando ? 'Falta terminar de apagar no Google. Continua sozinho' : 'Apaga todos os registros. Não tem volta'), !nuvem.zerando && linkBt('Abrir', '', '#/zerar'))),
     el('section', { class: 'bloco' }, el('h2', {}, 'Cópia em arquivo'), el('div', { class: 'item' }, duasLinhas(quando ? `Última cópia: ${minuscula(momento(quando))}` : 'Nenhuma cópia ainda', 'O arquivo não tem senha. Guarde em um lugar só seu')),
       el('div', { class: 'lado', style: 'padding-top:14px' }, bt('Exportar arquivo', '', exportar, { style: 'min-height:48px' }), bt('Importar arquivo', '', () => campo.click(), { style: 'min-height:48px' })), campo),
     el('section', { class: 'bloco' }, el('h2', {}, 'App'), el('div', { class: 'item' }, duasLinhas(`Versão ${VERSAO}`, navigator.serviceWorker?.controller ? 'Pronto para usar sem internet' : 'Preparando o uso sem internet'))));
 }
 
-const ROTAS = { '': telaInicio, novo: telaNovo, lista: telaLista, item: telaItem, editar: telaEditar, juntar: telaJuntar, organizar: telaOrganizar, conflito: telaConflito, ajustes: telaAjustes, copias: telaCopias, nomes: telaNomes, regras: telaRegras, assunto: telaAssunto, quadro: () => telaQuadro(itens, esperaVoce, novasCategorias().map(cartaoCategoria)), busca: () => telaBusca(() => itens), historico: () => telaHistorico(itens), arquivo: (mes) => telaArquivo(itens, mes) };
+const ROTAS = { '': telaInicio, novo: telaNovo, lista: telaLista, item: telaItem, editar: telaEditar, juntar: telaJuntar, organizar: telaOrganizar, conflito: telaConflito, ajustes: telaAjustes, copias: telaCopias, nomes: telaNomes, regras: telaRegras, zerar: telaZerar, assunto: telaAssunto, quadro: () => telaQuadro(itens, esperaVoce, novasCategorias().map(cartaoCategoria)), busca: () => telaBusca(() => itens), historico: () => telaHistorico(itens), arquivo: (mes) => telaArquivo(itens, mes) };
 let desenho = 0, aberto = false;
 const guardarOrigem = () => { if (!/^#\/(item|editar|conflito|juntar|organizar)\//.test(location.hash)) origem = location.hash || '#/'; };
 guardarOrigem();
@@ -609,8 +636,8 @@ try {
   ligar(async (trouxe) => {
     if (trouxe) await reler();
     if (nuvem.novidade) { avisar(nuvem.novidade); nuvem.novidade = ''; }
-    const rota = location.hash.split('/')[1] || '', escrevendo = ['novo', 'editar', 'busca', 'nomes', 'juntar', 'organizar'].includes(rota) || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName) || dialogo.open;
-    if (trouxe) tela.querySelector('.chega')?.dispatchEvent(new Event('chegou'));
+    const rota = location.hash.split('/')[1] || '', escrevendo = ['novo', 'editar', 'busca', 'nomes', 'juntar', 'organizar', 'zerar'].includes(rota) || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName) || dialogo.open;
+    tela.querySelector('.chega')?.dispatchEvent(new Event(trouxe ? 'chegou' : 'lendo'));
     const s = tela.querySelector('.secao-nuvem'), t = tela.querySelector('.nuvem');
     if (s) { s.replaceChildren(secaoNuvem()); const o = tela.querySelector('.onde .apoio'); if (o) o.textContent = ondeEstao(); }
     if (t) t.textContent = textoNuvem();
