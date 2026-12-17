@@ -97,6 +97,24 @@ export function desfazerConclusao({ item, vez, data, andamento, etapas }) {
 }
 
 // Sem volta: o item, todas as versões e as vezes já concluídas dele.
+const novo = (dados, t) => ({ responsavel: 'voce', categoria: null, ...dados, id: novoId(), versao: 1, estado: 'aberto', criado_em: t, alterado_em: t });
+// Um registro com vários pedidos vira um item para cada. O original sai das telas e dá para recuperar.
+export const dividir = (id, partes) => operar('readwrite', (i, v, ok, t) => {
+  i.get(id).onsuccess = (e) => {
+    const a = e.target.result, agora = Date.now();
+    if (!a || a.estado !== 'aberto') { t.abort(); return; }
+    const novos = partes.map((p, n) => novo(p, agora + n));
+    for (const x of novos) gravar(i, v, x, 'Separado de um registro', 'você');
+    gravar(i, v, { ...a, dividir: null, estado: 'excluido', versao: a.versao + 1, alterado_em: agora }, `Separado em ${novos.length} itens`, 'você');
+    ok(novos);
+  };
+});
+// Muda vários itens de uma vez: ou todos, ou nenhum.
+export const alterarVarios = (ids, mudar, resumo, por = 'você') => operar('readwrite', (i, v, ok) => {
+  for (const id of ids) i.get(id).onsuccess = (e) => { const a = e.target.result; if (!a) return; const b = { ...a, ...mudar(a), id, versao: a.versao + 1, alterado_em: Date.now() }; gravar(i, v, b, typeof resumo === 'function' ? resumo(a, b) : resumo, por); };
+  ok(true);
+});
+
 export const apagar = (id) => operar('readwrite', (i, v, ok, t, ap) => {
   const sumir = (x) => { tirar(i, v, x); ap.put({ id: x, em: Date.now(), limpar: true }); };
   sumir(id);
@@ -117,3 +135,7 @@ export const fundir = (f) => operar('readwrite', (i, v, ok, t, ap) => lerTudo(i,
 export const limpou = (ids) => operar('readwrite', (i, v, ok, t, ap) => { for (const id of ids) ap.get(id).onsuccess = (e) => { const { limpar, ...a } = e.target.result || {}; if (limpar) ap.put(a); }; });
 export const lerEstado = (k) => operar('readonly', (i, v, ok, t, ap, es) => { es.get(k).onsuccess = (e) => ok(e.target.result?.v ?? null); });
 export const gravarEstado = (k, valor) => operar('readwrite', (i, v, ok, t, ap, es) => { if (valor === null) es.delete(k); else es.put({ k, v: valor }); });
+// Ajustes que acompanham você em qualquer aparelho. Cada um guarda a hora: vale o mais novo.
+export const lerConfig = async () => (await lerEstado('config')) || {};
+export const mudarConfig = (k, f) => operar('readwrite', (i, v, ok, t, ap, es) => { es.get('config').onsuccess = (e) => { const c = e.target.result?.v || {}; c[k] = { v: f(c[k]?.v), em: Math.max(Date.now(), (c[k]?.em || 0) + 1) }; es.put({ k: 'config', v: c }); ok(c); }; });
+export const juntarConfig = (la) => operar('readwrite', (i, v, ok, t, ap, es) => { es.get('config').onsuccess = (e) => { const c = e.target.result?.v || {}; for (const k of Object.keys(la)) if (la[k]?.em > (c[k]?.em || 0)) c[k] = la[k]; es.put({ k: 'config', v: c }); ok(c); }; });

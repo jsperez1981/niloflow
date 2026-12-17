@@ -21,7 +21,7 @@ export function lerEvento(e, cal) {
 export const externos = (eventos) => eventos.filter((e) => !EVENTO.test(e.id)).map((e) => ({ id: `ev-${e.cal}-${e.id}`, externo: e.cal, titulo: e.titulo, estado: 'aberto', data: e.data, ate: e.ate, hora: e.livre ? null : e.hora, horaLivre: e.livre ? e.hora : null, duracao_min: e.livre ? null : e.duracao_min }));
 
 const TRAVAM = ['data', 'hora', 'duracao', 'virada', 'agenda', 'inicio', 'dias', 'repeticao'];
-export const vaiParaAgenda = (x, hoje) => x.estado === 'aberto' && x.tipo === 'compromisso' && Object.hasOwn(CALENDARIOS, x.agenda || '') && !!x.data && x.data >= hoje && !!x.hora && !!x.duracao_min && !x.duvidas?.length && !(x.falta || []).some((f) => TRAVAM.includes(f));
+export const vaiParaAgenda = (x, hoje) => x.estado === 'aberto' && x.tipo === 'compromisso' && Object.hasOwn(CALENDARIOS, x.agenda || '') && !!x.data && x.data >= hoje && !!x.hora && !!x.duracao_min && !x.duvidas?.length && !x.dividir?.length && !x.cancelar?.length && !(x.falta || []).some((f) => TRAVAM.includes(f));
 
 // eventos: os do app e os outros, de hoje em diante. O que o app quer e não achou vai para "procurar".
 export function planejar({ itens, apagados, eventos, hoje }) {

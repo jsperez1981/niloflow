@@ -1,5 +1,8 @@
 import { gemini } from './gemini.mjs';
 import { revisar } from './revisao.mjs';
+import { registro } from '../../api/src/ia.mjs';
+import { preparar } from '../../app/ia.mjs';
+import { CATEGORIAS, FRASES6 } from '../public/frases6.mjs';
 import { CASES, MODELS, TODAY } from '../public/cases.mjs';
 
 const DIAS = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
@@ -57,8 +60,15 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const revisao = url.pathname.match(/^\/api\/revisao-(\w+)$/);
-    if (url.pathname !== '/api/run' && !revisao) return new Response('Não encontrado', { status: 404 });
+    if (!['/api/run', '/api/etapa6'].includes(url.pathname) && !revisao) return new Response('Não encontrado', { status: 404 });
     if (request.method !== 'POST' || request.headers.get('origin') !== url.origin) return reply({ erro: 'Pedido recusado' }, 403);
+    // Etapa 6: mesma instrução e mesma conferência do app, só com as frases fixas.
+    if (url.pathname === '/api/etapa6') {
+      const f = FRASES6[Number(url.searchParams.get('i'))];
+      if (!f) return reply({ erro: 'Frase inválida' }, 400);
+      const p = preparar({ frase: f[0], categorias: CATEGORIAS, assuntos: [], regras: [], pessoas: [] }), inicio = Date.now();
+      try { return reply({ ...p.ler(await registro(env, p.envio)), vazou: /Beatriz|Júlia|Marcos|350/.test(p.envio.frase), ms: Date.now() - inicio }); } catch (e) { return reply({ erro: e.message }, e.status || 502); }
+    }
     if (revisao) {
       const nome = Object.hasOwn(CENARIOS, revisao[1]) && CENARIOS[revisao[1]];
       if (!nome) return reply({ erro: 'Cenário inválido' }, 400);

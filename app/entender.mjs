@@ -186,6 +186,7 @@ export function entender(texto, hoje, agora = agoraSP()) {
   const temHora = hora || opcoes.hora;
   const marcado = r && (duracao !== null || /\b(?:aula|reuniao|consulta|terapia|curso|ensaio|jogo|missa|culto|treino|academia)\b/.test(simples(texto))); // repete, mas tem hora marcada
   let tipo = /^\W*ideia\b/.test(simples(texto)) ? 'ideia' : temHora && !prazo && (!r || marcado) ? 'compromisso' : data || opcoes.data || r || prazo ? 'tarefa' : null;
+  if (/^\W*(?:cancel|desmarc)/.test(simples(texto))) tipo = 'tarefa'; // pedido para cancelar não é um compromisso novo
   if (tipo === 'compromisso') {
     if (!data && !opcoes.data && !r) falta.add('data');
     if (duracao === null) falta.add('duracao');

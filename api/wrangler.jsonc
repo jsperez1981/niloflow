@@ -6,6 +6,7 @@
   "workers_dev": true,
   "preview_urls": false,
   "build": { "command": "node montar.mjs" },
+  "ai": { "binding": "AI" },
   "assets": { "directory": "./public" },
   // Guarda só a autorização do Google, criptografada, e o resultado das últimas conferências. Nenhum registro seu.
   "kv_namespaces": [{ "binding": "COFRE" }],

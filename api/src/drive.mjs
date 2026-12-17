@@ -2,6 +2,8 @@
 const DRIVE = 'https://www.googleapis.com/drive/v3', ENVIO = 'https://www.googleapis.com/upload/drive/v3';
 const PASTA = 'application/vnd.google-apps.folder';
 export const NOME = /^(abertos|abertos-versoes|concluidos-\d{4})\.json$/;
+// Ajustes do app e respostas da IA. Ficam à parte: não são registros.
+export const OUTRO = /^(ajustes|ia)\.json$/;
 export const ID = /^[\w-]{10,100}$/;
 const DIA = /^\d{4}-\d{2}-\d{2}$/;
 export const LIMITE = 20e6;
@@ -43,7 +45,11 @@ export function drive(api, kv) {
     async situacao() {
       const raiz = await pasta();
       const [arquivos, copias] = await Promise.all([filhos(raiz), pastaCopias(raiz).then(dias)]);
-      return { arquivos: arquivos.filter((f) => NOME.test(f.name)).map((f) => ({ id: f.id, nome: f.name, md5: f.md5Checksum })), copias: copias.map((c) => ({ id: c.id, dia: c.name })) };
+      return { arquivos: arquivos.filter((f) => NOME.test(f.name)).map((f) => ({ id: f.id, nome: f.name, md5: f.md5Checksum })), copias: copias.map((c) => ({ id: c.id, dia: c.name })), outros: arquivos.filter((f) => OUTRO.test(f.name)).map((f) => ({ id: f.id, nome: f.name, md5: f.md5Checksum })) };
+    },
+    async abertos() {
+      const f = (await filhos(await pasta())).find((a) => a.name === 'abertos.json');
+      return f ? JSON.parse((await (await api(`${DRIVE}/files/${f.id}?alt=media`, {}, true)).text()) || '{}').itens || [] : [];
     },
     copia: async (id) => (await filhos(id)).filter((f) => NOME.test(f.name)).map((f) => ({ id: f.id, nome: f.name, md5: f.md5Checksum })),
     baixar: (id) => api(`${DRIVE}/files/${id}?alt=media`, {}, true),
@@ -52,7 +58,7 @@ export function drive(api, kv) {
     async gravar({ nome, corpo, esperado, novo, copia }) {
       const onde = copia || await pasta();
       const atuais = (await filhos(onde)).filter((f) => f.name === nome);
-      if (atuais.map((f) => f.md5Checksum).join(',') !== esperado) throw erro('Mudou no Drive', 409);
+      if (esperado !== null && atuais.map((f) => f.md5Checksum).join(',') !== esperado) throw erro('Mudou no Drive', 409);
       let r;
       if (atuais.length && !novo) {
         r = await api(`${ENVIO}/files/${atuais[0].id}?uploadType=media&fields=id,md5Checksum`, { method: 'PATCH', body: corpo, headers: { 'content-type': 'application/json' } });

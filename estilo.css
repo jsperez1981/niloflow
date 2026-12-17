@@ -123,3 +123,7 @@ mark{background:var(--botao);color:var(--texto);border-radius:4px;padding:0 3px}
 .marca[aria-checked=true] i{background:var(--lilas);border-color:var(--lilas);color:var(--fundo)}.marca[aria-checked=true] span{color:var(--apoio);text-decoration:line-through}
 .tirar{width:44px;height:44px;flex:none;border:0;background:none;color:var(--apoio);display:flex;align-items:center;justify-content:center}.tirar svg{width:16px}
 .espera{margin-top:4px;font-size:14px;font-weight:600;color:var(--ambar)}
+.sugestao{margin:0 20px 16px;padding:16px;border-radius:16px;background:var(--painel)}
+.partes{margin:8px 0 0;padding-left:20px;font-size:16px}.partes li{margin:4px 0}.partes span{color:var(--apoio)}
+.escolhas{display:flex;flex-direction:column;gap:8px;margin-top:10px}.escolhas .bt{min-height:48px}
+.bt.contorno{background:none;border:2px solid var(--botao)}

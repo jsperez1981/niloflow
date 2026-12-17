@@ -2,6 +2,7 @@
 import * as banco from './dados.mjs';
 import { lerParte } from './copia.mjs';
 import { base, comparar, externos, fimDe, lerEvento, planejar, vaiParaAgenda, valeAgenda } from './agenda.mjs';
+import { aplicarIA, preparar } from './ia.mjs';
 import { oQueMudou } from './regras.mjs';
 import { juntarDrive, reunir, separar } from './juncao.mjs';
 import { hoje as dataDeHoje, somar } from './tempo.mjs';
@@ -10,7 +11,7 @@ import { hoje as dataDeHoje, somar } from './tempo.mjs';
 export const NOVO_ENDERECO = 'https://niloflow-api.nilo-fluxo.workers.dev/';
 export const disponivel = !location.hostname.endsWith('.github.io');
 // situacao: 'parado' (nunca ligou), 'entrar' (a entrada venceu), 'ok', 'enviando', 'offline', 'erro'
-export const nuvem = { situacao: 'parado', ate: 0, erro: '', copias: [], revisoes: [], copia: null, eventos: [], avisos: [], agendaAte: 0, agendaErro: '', novidade: '' };
+export const nuvem = { situacao: 'parado', ate: 0, erro: '', copias: [], revisoes: [], copia: null, eventos: [], avisos: [], agendaAte: 0, agendaErro: '', novidade: '', config: {}, ia: { volta: 0, erro: '' } };
 let aoMudar = () => {}, rodando = null, repetir = false, espera = null, tentativas = 0;
 const mudar = (m, dados = false) => { Object.assign(nuvem, m); aoMudar(dados); };
 const falha = (tipo, msg = '') => Object.assign(new Error(msg || tipo), { tipo });
@@ -20,6 +21,7 @@ async function pedir(caminho, op = {}) {
   try { r = await fetch(caminho, { ...op, cache: 'no-store', signal: AbortSignal.timeout(45000) }); } catch { throw falha('offline'); }
   if (r.status === 401) throw falha('entrar');
   if (r.status === 409) throw falha('mudou');
+  if (r.status === 429) throw falha('cota');
   if (!r.ok) throw falha('erro', (await r.json().catch(() => null))?.erro || `Erro ${r.status}`);
   return r;
 }
@@ -31,7 +33,7 @@ const VAZIA = JSON.stringify({ app: 'niloflow', formato: 1, itens: [], versoes: 
 const doNome = (l, nome) => l.filter((f) => f.nome === nome);
 
 async function umaVez() {
-  const inicio = Date.now(), { arquivos, copias } = await json('/api/drive');
+  const inicio = Date.now(), { arquivos, copias, outros } = await json('/api/drive');
   const est = (await banco.lerEstado('drive')) || { vistos: {}, enviados: {}, ate: 0 };
   const novos = arquivos.filter((f) => est.vistos[f.id] !== f.md5), textos = new Map(await Promise.all(novos.map(async (f) => [f, await baixar(f.id)])));
   let trouxe = false;
@@ -55,12 +57,73 @@ async function umaVez() {
     est.vistos[r.id] = r.md5;
     await banco.gravarEstado('drive', est);
   }
+  const daIA = await ajustes(outros || [], est, limpar);
   if (limpar.length) await limparCopias(copias, new Set(limpar));
   est.vistos = Object.fromEntries(Object.entries(est.vistos).slice(-60));
   est.ate = inicio;
   await banco.gravarEstado('drive', est);
   if (!copias.length && tudo.itens.length) { const c = await json('/api/copiar', { method: 'POST' }).catch(() => null); if (c?.feita) copias.push({ id: '', dia: c.dia }); }
-  return { ate: inicio, copias, trouxe };
+  return { ate: inicio, copias, trouxe: trouxe || daIA, daIA };
+}
+
+// Ajustes do app (nomes, regras) e o que a IA deixou pronto com o app fechado.
+const CHAVES = { ia: (v) => typeof v === 'boolean', pessoas: textos, regras: textos, negadas: textos, recusadas: textos, propostas: (v) => Array.isArray(v) && v.length <= 10 && v.every((p) => ['quando', 'campo', 'valor'].every((k) => typeof p?.[k] === 'string')), correcoes: (v) => Array.isArray(v) && v.length <= 100 && v.every((c) => typeof c?.frase === 'string' && typeof c.id === 'string' && Number.isFinite(c.em)) };
+function textos(v) { return Array.isArray(v) && v.length <= 200 && v.every((t) => typeof t === 'string' && t.length <= 300); }
+async function ajustes(outros, est, limpar) {
+  const a = doNome(outros, 'ajustes.json'), i = doNome(outros, 'ia.json');
+  for (const f of a) if (est.vistos[f.id] !== f.md5) {
+    let la = {};
+    try { la = JSON.parse(await baixar(f.id)); } catch (e) { if (e.tipo) throw e; }
+    await banco.juntarConfig(Object.fromEntries(Object.entries(la).filter(([k, x]) => Object.hasOwn(CHAVES, k) && Number.isFinite(x?.em) && CHAVES[k](x.v))));
+    est.vistos[f.id] = f.md5;
+  }
+  let mudou = false;
+  for (const f of i) if (est.vistos[f.id] !== f.md5) {
+    let pronto = {};
+    try { pronto = JSON.parse(await baixar(f.id)); } catch (e) { if (e.tipo) throw e; }
+    for (const [id, r] of Object.entries(pronto.itens || {})) mudou = (await aplicarResposta(id, r)) || mudou;
+    if (CHAVES.propostas(pronto.regras) && pronto.regras.length) { await banco.mudarConfig('propostas', (p = []) => [...p, ...pronto.regras].slice(-6)); mudou = true; }
+    // Já está no app: o arquivo volta a ficar vazio.
+    const r = await enviar('ia.json', '{}', i.map((x) => x.md5).join(','), { novo: 1 });
+    est.vistos[r.id] = r.md5;
+  }
+  if (limpar.length) await banco.mudarConfig('correcoes', (c = []) => c.filter((x) => !limpar.includes(x.id)));
+  const config = await banco.lerConfig();
+  const corpo = JSON.stringify(Object.fromEntries(Object.keys(config).sort().map((k) => [k, config[k]]))), hash = await resumo(corpo), md5 = a.map((x) => x.md5).join(',');
+  if (corpo !== '{}' && (limpar.length || est.enviados['ajustes.json']?.hash !== hash || est.enviados['ajustes.json'].md5 !== md5)) {
+    const r = await enviar('ajustes.json', corpo, md5, limpar.length ? { novo: 1 } : {});
+    est.enviados['ajustes.json'] = { hash, md5: r.md5 };
+    est.vistos[r.id] = r.md5;
+  }
+  nuvem.config = config;
+  return mudou;
+}
+async function aplicarResposta(id, r) {
+  const x = await banco.um(id);
+  if (!x || x.ia !== 'fila' || x.estado !== 'aberto' || !Array.isArray(r?.partes)) return false;
+  await banco.alterar(id, (a) => aplicarIA(a, r), (a, b) => (b.dividir && !a.dividir ? 'Percebi mais de um pedido' : oQueMudou(a, b, dataDeHoje()).replace('Sem mudança nos dados', 'Conferido')), 'a IA');
+  return true;
+}
+// A fila da IA, com o app aberto. Se a cota acabar, espera até as 21:00.
+async function usarIA() {
+  const v = (k, p) => nuvem.config[k]?.v ?? p;
+  if (!v('ia', true) || Date.now() < nuvem.ia.volta) return false;
+  const { itens } = await banco.tudo(), abertos = itens.filter((x) => x.estado === 'aberto'), unicos = (k) => [...new Set(abertos.map((x) => x[k]).filter(Boolean))].slice(0, 100);
+  let fez = false;
+  for (const x of abertos.filter((i) => i.ia === 'fila' && i.frase).slice(0, 10)) {
+    const p = preparar({ frase: x.frase, categorias: unicos('categoria'), assuntos: unicos('assunto'), regras: v('regras', []), pessoas: v('pessoas', []) });
+    try {
+      const r = await json('/api/ia', { method: 'POST', body: JSON.stringify(p.envio), headers: { 'content-type': 'application/json' } });
+      fez = (await aplicarResposta(x.id, p.ler(r))) || fez;
+      nuvem.ia = { volta: 0, erro: '' };
+    } catch (e) {
+      if (e.tipo === 'entrar' || e.tipo === 'offline') throw e;
+      // A cota grátis vira à meia-noite de Londres, 21:00 em São Paulo.
+      nuvem.ia = e.tipo === 'cota' ? { volta: Math.ceil(Date.now() / 864e5) * 864e5, erro: 'cota' } : { volta: Date.now() + 600000, erro: e.message };
+      break;
+    }
+  }
+  return fez;
 }
 
 // Depois do Drive, a agenda. Só age no que é do app; o que mudou por fora vira pergunta.
@@ -132,7 +195,9 @@ export function sincronizar() {
       let r;
       for (let i = 0; ; i++) { try { r = await umaVez(); break; } catch (e) { if (e.tipo !== 'mudou' || i >= 3) throw e; } }
       tentativas = 0;
+      if (r.daIA) repetir = true; // o que a IA tratou com o app fechado volta logo para o Drive
       mudar({ situacao: 'ok', erro: '', ate: r.ate, copias: r.copias }, r.trouxe);
+      try { if (await usarIA()) { repetir = true; mudar({}, true); } else mudar({}); } catch (e) { if (e.tipo === 'entrar') throw e; }
       const antes = JSON.stringify([nuvem.eventos, nuvem.avisos]);
       try { const a = await conferirAgenda(); mudar(a, !!a.novidade || JSON.stringify([a.eventos, a.avisos]) !== antes); } catch (e) { if (e.tipo === 'entrar') throw e; mudar({ agendaErro: e.tipo === 'offline' ? 'sem internet' : e.message }); if (e.tipo !== 'offline') repetirDepois = true; }
     } catch (e) {
@@ -166,11 +231,13 @@ export async function lerCopia(id) {
   if (!arquivos.length) throw falha('erro', 'Esta cópia está vazia.');
   return reunir((await Promise.all(arquivos.map((f) => baixar(f.id)))).map(lerParte));
 }
+export async function configurar(k, f) { nuvem.config = await banco.mudarConfig(k, f); agendar(); }
 export async function listarCopias() { const r = await json('/api/drive'); mudar({ copias: r.copias }); return r.copias; }
 
 export async function ligar(f) {
   aoMudar = f;
   nuvem.ate = (await banco.lerEstado('drive'))?.ate || 0;
+  nuvem.config = await banco.lerConfig();
   if (nuvem.ate) nuvem.situacao = 'enviando';
   Object.assign(nuvem, await banco.lerEstado('agenda'));
   if (nuvem.eventos.length || nuvem.avisos.length) aoMudar(true);

@@ -5,7 +5,7 @@ import { drive } from './drive.mjs';
 const G = 'https://www.googleapis.com/auth/';
 // O mínimo: arquivos criados pelo app, eventos dos calendários da própria pessoa e a lista de calendários.
 export const ESCOPOS = [`${G}drive.file`, `${G}calendar.events.owned`, `${G}calendar.calendarlist.readonly`];
-const DRIVE = 'https://www.googleapis.com/drive/v3', ENVIO = 'https://www.googleapis.com/upload/drive/v3', AGENDA = 'https://www.googleapis.com/calendar/v3';
+const DRIVE = 'https://www.googleapis.com/drive/v3';
 const token = (campos) => fetch('https://oauth2.googleapis.com/token', { method: 'POST', body: new URLSearchParams(campos) });
 
 async function quem(env, acesso) {
@@ -64,25 +64,9 @@ export async function conectar(env) {
     if (!x.ok) { if (x.status === 401) memoria = null; const e = new Error(`Google respondeu ${x.status} em ${new URL(url).pathname.split('/').slice(1, 4).join('/')}`); e.status = x.status; throw e; }
     return cru ? x : x.status === 204 ? null : x.json();
   };
-  const json = (method, corpo) => ({ method, body: JSON.stringify(corpo), headers: { 'content-type': 'application/json' } });
-  const q = (o) => new URLSearchParams(o);
   return {
     arquivos: drive(api, env.COFRE),
     agenda: agenda(api, cals),
-    procurar: async (nome, pasta, tipo) => (await api(`${DRIVE}/files?${q({ q: `name='${nome}' and trashed=false${pasta ? ` and '${pasta}' in parents` : ''}${tipo ? ` and mimeType='${tipo}'` : ''}`, fields: 'files(id)', pageSize: 1 })}`)).files[0]?.id,
-    async pasta() {
-      const tipo = 'application/vnd.google-apps.folder';
-      return (await this.procurar('Niloflow', null, tipo)) || (await api(`${DRIVE}/files?fields=id`, json('POST', { name: 'Niloflow', mimeType: tipo }))).id;
-    },
-    async gravar(nome, pasta, conteudo) {
-      const id = (await this.procurar(nome, pasta)) || (await api(`${DRIVE}/files?fields=id`, json('POST', { name: nome, parents: [pasta], mimeType: 'application/json' }))).id;
-      await api(`${ENVIO}/files/${id}?uploadType=media&fields=id`, { method: 'PATCH', body: JSON.stringify(conteudo), headers: { 'content-type': 'application/json' } });
-      return id;
-    },
-    ler: (id) => api(`${DRIVE}/files/${id}?alt=media`),
-    apagar: (id) => api(`${DRIVE}/files/${id}`, { method: 'DELETE' }),
-    calendarios: async () => (await api(`${AGENDA}/users/me/calendarList?fields=items(id,summary,primary,accessRole)`)).items || [],
-    eventos: async (cal, de, ate) => (await api(`${AGENDA}/calendars/${encodeURIComponent(cal)}/events?${q({ timeMin: de, timeMax: ate, singleEvents: true, orderBy: 'startTime', maxResults: 250, fields: 'items(id,start,end,status,transparency)' })}`)).items || [],
   };
 }
 

@@ -1,8 +1,8 @@
-import { CAL, doFamily, EVENTO } from './agenda.mjs';
-import { ID, LIMITE, NOME } from './drive.mjs';
+import { CAL, EVENTO } from './agenda.mjs';
+import { registro, tratarFila } from './ia.mjs';
+import { ID, LIMITE, NOME, OUTRO } from './drive.mjs';
 import { aleatorio, assinar, conferir, sha256 } from './cofre.mjs';
 import { conectar, desconectar, ESCOPOS, trocarCodigo } from './google.mjs';
-import { revisar } from './revisao.mjs';
 
 const DIA = 864e5;
 const hojeSP = (t = Date.now()) => new Date(t).toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' });
@@ -45,22 +45,11 @@ async function copiaDoDia(env, noite) {
   await env.COFRE.put('copia', JSON.stringify(r));
 }
 
-// Ainda com os registros inventados da etapa 1: prova que a conferência roda com o app fechado. Passa a ler os seus na etapa 6.
-export async function rodarRevisao(env, origem) {
+// Com o app fechado: lê os abertos, trata a fila da IA e, no domingo à noite, estuda as correções. Nunca muda um registro.
+export async function conferir23(env, origem, domingo = false) {
   const inicio = new Date().toISOString();
   let r;
-  try {
-    const g = await conectar(env), pasta = await g.pasta();
-    const id = await g.procurar('abertos-teste.json', pasta);
-    if (!id) throw new Error('Faltam os registros de exemplo');
-    const [{ registros }, cals] = await Promise.all([g.ler(id), g.calendarios()]);
-    const de = new Date().toISOString(), ate = new Date(Date.now() + 7 * DIA).toISOString();
-    const agendas = cals.filter((c) => c.primary || doFamily(c));
-    const eventos = (await Promise.all(agendas.map((c) => g.eventos(c.id, de, ate)))).flat();
-    const painel = revisar(registros, hojeSP());
-    await g.gravar('painel-teste.json', pasta, { feito_em: inicio, painel });
-    r = { inicio, origem, ok: true, lidos: registros.length, eventos: eventos.length };
-  } catch (e) { r = { inicio, origem, ok: false, erro: e.message }; }
+  try { r = { inicio, origem, ok: true, ...await tratarFila(env, (await conectar(env)).arquivos, domingo) }; } catch (e) { r = { inicio, origem, ok: false, erro: e.message }; }
   const hist = (await env.COFRE.get('revisoes', 'json')) || [];
   await env.COFRE.put('revisoes', JSON.stringify([r, ...hist].slice(0, 100)));
   return r;
@@ -73,10 +62,11 @@ const ROTAS = {
   'GET /api/arquivo': async (env, url) => new Response((await (await ler(env)).baixar(idDe(url, 'id'))).body, { headers: { 'content-type': 'application/json', 'cache-control': 'no-store', 'content-disposition': 'attachment' } }),
   async 'PUT /api/arquivo'(env, url, req) {
     const nome = url.searchParams.get('nome'), corpo = await req.arrayBuffer();
-    if (!NOME.test(nome || '') || !corpo.byteLength) throw Object.assign(new Error('Pedido inválido'), { status: 400 });
+    if (!(NOME.test(nome || '') || (OUTRO.test(nome || '') && !url.searchParams.has('copia'))) || !corpo.byteLength) throw Object.assign(new Error('Pedido inválido'), { status: 400 });
     if (corpo.byteLength > LIMITE) throw Object.assign(new Error('Arquivo grande demais'), { status: 413 });
     return resp(await (await ler(env)).gravar({ nome, corpo, esperado: url.searchParams.get('esperado') || '', novo: url.searchParams.has('novo'), copia: url.searchParams.has('copia') ? idDe(url, 'copia') : null }));
   },
+  'POST /api/ia': async (env, url, req) => resp(await registro(env, await req.json().catch(() => null))),
   'POST /api/copiar': async (env) => resp(await (await ler(env)).copiar(hojeSP())),
   'GET /api/agenda': async (env, url) => resp(await (await conectar(env)).agenda.ler(url.searchParams.get('de') || '', url.searchParams.get('ate') || '')),
   'GET /api/evento': async (env, url) => resp(await (await conectar(env)).agenda.ver(...eventoDe(url))),
@@ -117,11 +107,11 @@ export default {
       if (!Object.hasOwn(ROTAS, chave)) return resp({ erro: 'Não encontrado' }, 404);
       if (req.method !== 'GET' && req.headers.get('origin') !== url.origin) return resp({ erro: 'Pedido recusado' }, 403);
       return await ROTAS[chave](env, url, req);
-    } catch (e) { return e.codigo === 'entrar' ? resp({ entrar: true }, 401) : resp({ erro: e.message }, [400, 404, 409, 413].includes(e.status) ? e.status : 502); }
+    } catch (e) { return e.codigo === 'entrar' ? resp({ entrar: true }, 401) : resp({ erro: e.message }, [400, 404, 409, 413, 429].includes(e.status) ? e.status : 502); }
   },
   async scheduled(evento, env) {
     const noite = evento.cron === '55 2 * * *';
-    await rodarRevisao(env, noite ? '23:55' : 'a cada 3 h');
+    await conferir23(env, noite ? '23:55' : 'a cada 3 h', noite && new Date(`${hojeSP(evento.scheduledTime)}T12:00:00Z`).getUTCDay() === 0);
     await copiaDoDia(env, noite);
   },
 };

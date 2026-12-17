@@ -44,6 +44,7 @@ const botaoDia = (d, h) => (d === h ? 'Hoje' : d === somar(h, 1) ? 'Amanhã' : `
 export function pergunta(x, hoje) {
   const f = x.falta || [], op = x.opcoes || {}, d = x.duvidas?.[0];
   if (d) return { campo: 'duvida', texto: `${NOMES[d.campo]} mudou aqui e no Drive. Qual vale?`, opcoes: [[mostrar(d.campo, d.aqui, hoje), 'aqui'], [mostrar(d.campo, d.la, hoje), 'la']] };
+  if (x.dividir?.length > 1) return { campo: 'dividir', texto: `Separar em ${x.dividir.length} itens?`, lista: x.dividir, opcoes: [['Separar', 'sim'], ['Deixar junto', 'nao']] };
   if (f.includes('data')) return { campo: 'data', texto: 'Qual é o dia?', opcoes: (op.data || [hoje, somar(hoje, 1)]).map((d) => [botaoDia(d, hoje), d]), outro: 'date' };
   if (f.includes('hora')) return { campo: 'hora', texto: 'Qual é o horário?', opcoes: (op.hora || []).map((h) => [h, h]), outro: 'time' };
   if (f.includes('virada')) return { campo: 'virada', texto: `0:00 do dia ${Number(x.data.slice(8))} é a virada do dia ${Number(somar(x.data, -1).slice(8))}. Qual você quis dizer?`, opcoes: [[`Virada do ${Number(somar(x.data, -1).slice(8))}`, 'inicio'], [`Fim do dia ${Number(x.data.slice(8))}`, 'fim']] };
@@ -62,6 +63,7 @@ export function responder(x, campo, valor, hoje) {
     if (d.campo === 'estado') m.concluido_em = v === 'concluido' ? Date.now() : null;
     return { ...m, falta: faltaDepois({ ...x, ...m }, x) };
   }
+  if (campo === 'dividir') return { dividir: null };
   const falta = (x.falta || []).filter((f) => f !== campo), opcoes = { ...x.opcoes };
   delete opcoes[campo];
   const m = { falta, opcoes };

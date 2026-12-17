@@ -2,15 +2,16 @@
 import * as banco from './dados.mjs';
 import { CALENDARIOS, cabeNoApp, valeAgenda } from './agenda.mjs';
 import { agendaDe, entender } from './entender.mjs';
+import { daIA, parecidos, sugestoes, textoRegra } from './ia.mjs';
 import { abertos, AGENDAS, ANDAMENTO, andamento, categorias, chaveConflito, conflitos, dinheiro, doGrupo, faltaDepois, GRUPOS, historico, oQueMudou, pendencias, pergunta, planoDoDia, podeDepender, PRIORIDADES, QUEM, repeteTexto, REPETE, responder, TIPOS, trava } from './regras.mjs';
 import { ler, LIMITE, montar, juntar } from './copia.mjs';
 import { igual, voltar } from './juncao.mjs';
-import { agendar, disponivel, lerCopia, ligar, listarCopias, NOVO_ENDERECO, nuvem, sair, sincronizar, situacao, tirarAviso, valeApp } from './nuvem.mjs';
+import { agendar, configurar, disponivel, lerCopia, ligar, listarCopias, NOVO_ENDERECO, nuvem, sair, sincronizar, situacao, tirarAviso, valeApp } from './nuvem.mjs';
 import { telaArquivo, telaBusca, telaHistorico, telaQuadro } from './consultas.mjs';
 import { AJUSTES, bt, el, ESTADO, icone, ir, linhaItem, linkBt, LUPA, MAIS, MIC, minuscula, momento, quandoTexto, svg, TIRAR, topo as topoBase, duasLinhas } from './pecas.mjs';
 import { agora, dataCurta, dataLonga, duracaoTexto, hoje, SEMANA } from './tempo.mjs';
 
-const VERSAO = '0.8';
+const VERSAO = '0.9';
 const tela = document.getElementById('tela'), caixaAviso = document.getElementById('aviso'), dialogo = document.getElementById('pergunta');
 let itens = [], todasPendencias = false, origem = '#/';
 // No detalhe, Voltar leva para a tela de onde você veio.
@@ -77,6 +78,18 @@ function rioDoDia(plano, emConflito) {
   }));
 }
 
+const conf = (k, padrao) => nuvem.config[k]?.v ?? padrao;
+const iaLigada = () => conf('ia', true);
+const novasCategorias = () => sugestoes(itens, conf('recusadas', []));
+async function aprovarCategoria(s) {
+  const ids = s.itens.map((x) => x.id);
+  if (!await gravar(() => banco.alterarVarios(ids, (a) => ({ categoria: s.nome, assunto: null, fixos: fixar(a, ['categoria']) }), `Categoria: ${s.nome}`))) return;
+  avisar(`Categoria ${s.nome} criada com ${ids.length} itens`, 'Desfazer', async () => { if (await gravar(() => banco.alterarVarios(ids, (a) => ({ categoria: null, assunto: s.nome, fixos: (a.fixos || []).filter((f) => f !== 'categoria') }), 'Categoria desfeita'))) desenhar(); });
+  desenhar();
+}
+const recusarCategoria = async (s) => { await configurar('recusadas', (l = []) => [...l, s.nome]); avisar(`Certo, não sugiro mais ${s.nome}`); desenhar(); };
+const cartaoCategoria = (s) => el('section', { class: 'sugestao' }, el('div', { class: 'linha', style: 'padding:0' }, duasLinhas(`Criar a categoria ${s.nome}?`, `${s.itens.length} itens falam disso. Nenhuma categoria atual combina.`), bt('Aprovar', 'ambar', () => aprovarCategoria(s))), el('div', { class: 'lado', style: 'margin-top:10px' }, linkBt('Ver os itens', '', `#/assunto/${encodeURIComponent(s.nome)}`), bt('Não criar', '', () => recusarCategoria(s))));
+
 const ondeEstao = () => (nuvem.situacao === 'parado' ? 'Só neste iPhone' : 'Neste iPhone e no Drive');
 const comAgenda = () => [...itens, ...nuvem.eventos];
 // Quantos registros mudaram depois do último envio completo.
@@ -92,9 +105,9 @@ function textoNuvem() {
 }
 
 function telaInicio() {
-  const h = hoje(), plano = planoDoDia(comAgenda(), h), bate = new Map(), pend = [...(nuvem.situacao === 'entrar' ? [{ tipo: 'nuvem', titulo: 'Entrar no Google de novo', quem: 'Com você. O envio ao Drive e a agenda estão parados' }] : []), ...nuvem.avisos.map((v) => ({ v, x: itens.find((i) => i.id === v.item) })).filter((p) => p.x?.estado === 'aberto').map((p) => ({ ...p, tipo: 'agenda', titulo: p.x.titulo, quem: `Com você. ${avisoTexto(p.v)}` })), ...pendencias(itens, h, nuvem.eventos)];
+  const h = hoje(), plano = planoDoDia(comAgenda(), h), bate = new Map(), pend = [...(nuvem.situacao === 'entrar' ? [{ tipo: 'nuvem', titulo: 'Entrar no Google de novo', quem: 'Com você. O envio ao Drive e a agenda estão parados' }] : []), ...nuvem.avisos.map((v) => ({ v, x: itens.find((i) => i.id === v.item) })).filter((p) => p.x?.estado === 'aberto').map((p) => ({ ...p, tipo: 'agenda', titulo: p.x.titulo, quem: `Com você. ${avisoTexto(p.v)}` })), ...itens.filter((x) => x.estado === 'aberto' && alvos(x).length).map((x) => ({ x, tipo: 'agenda', titulo: x.titulo, quem: 'Com você. Qual item excluir?' })), ...pendencias(itens, h, nuvem.eventos), ...novasCategorias().map((s) => ({ tipo: 'categoria', s, titulo: `Criar a categoria ${s.nome}?`, quem: `Com você, ${s.itens.length} itens parecidos` })), ...(conf('propostas', []).length ? [{ tipo: 'regra', titulo: conf('propostas', []).length === 1 ? 'A IA propôs 1 regra' : `A IA propôs ${conf('propostas', []).length} regras`, quem: 'Com você. Só vale se você aprovar' }] : [])];
   for (const [a, b] of conflitos(comAgenda())) { const t = b.hora; bate.set(a.id, t); bate.set(b.id, t); }
-  const botao = (p) => (p.tipo === 'nuvem' ? linkBt('Abrir', '', '#/ajustes') : p.tipo === 'conflito' ? linkBt('Resolver', 'coral', `#/conflito/${p.a.id}/${p.b.id}`) : linkBt(p.tipo === 'pergunta' || p.tipo === 'agenda' ? 'Responder' : 'Abrir', '', `#/item/${p.x.id}`));
+  const botao = (p) => (p.tipo === 'nuvem' ? linkBt('Abrir', '', '#/ajustes') : p.tipo === 'regra' ? linkBt('Ver', '', '#/regras') : p.tipo === 'categoria' ? bt('Aprovar', '', () => aprovarCategoria(p.s)) : p.tipo === 'conflito' ? linkBt('Resolver', 'coral', `#/conflito/${p.a.id}/${p.b.id}`) : linkBt(p.tipo === 'pergunta' || p.tipo === 'agenda' ? 'Responder' : 'Abrir', '', `#/item/${p.x.id}`));
   const mostra = todasPendencias ? pend : pend.slice(0, 4), resto = pend.length - mostra.length;
   const d = dataLonga(h).replace('Hoje, ', ''), dia = SEMANA[new Date(`${h}T12:00:00Z`).getUTCDay()];
   return el('div', { class: 'inicio', style: 'display:contents' },
@@ -111,7 +124,21 @@ function telaInicio() {
     el('div', { class: 'fixo' }, linkBt('Novo registro', 'ambar largo', '#/novo')));
 }
 
-const esperaVoce = (x) => x.estado === 'aberto' && (nuvem.avisos.some((a) => a.item === x.id) || !!pergunta(x, hoje()));
+const esperaVoce = (x) => x.estado === 'aberto' && (nuvem.avisos.some((a) => a.item === x.id) || alvos(x).length > 0 || !!pergunta(x, hoje()));
+// "Cancelar a reunião": os itens que ainda existem e parecem ser o alvo.
+const alvos = (x) => (x.cancelar || []).map((id) => itens.find((i) => i.id === id)).filter((i) => i?.estado === 'aberto');
+function questaoCancelar(x, depois) {
+  const l = alvos(x);
+  if (!l.length || x.estado !== 'aberto') return null;
+  const excluir = async (alvo) => {
+    const antes = x.estado;
+    if (!await gravar(() => banco.alterarVarios([alvo.id, x.id], () => ({ estado: 'excluido', cancelar: null }), (a) => (a.id === x.id ? 'Pedido atendido' : 'Excluído a seu pedido')))) return;
+    avisar(`${alvo.titulo}: excluído`, 'Desfazer', async () => { if (await gravar(() => banco.alterarVarios([alvo.id, x.id], (a) => (a.id === x.id ? { estado: antes, cancelar: x.cancelar } : { estado: antes }), 'Exclusão desfeita'))) desenhar(); });
+    depois({ ...x, estado: 'excluido', cancelar: null });
+  };
+  return { texto: l.length === 1 ? 'Excluir este item?' : 'Qual você quer excluir?', caixa: el('div', { class: 'escolhas' }, l.map((i) => bt(`${i.titulo}, ${minuscula(quandoTexto(i))}`, '', () => excluir(i))), bt('Nenhum, é uma tarefa', 'contorno', async () => { const n = await gravar(() => banco.alterar(x.id, () => ({ cancelar: null }), 'Ficou como tarefa')); if (n) depois(n); })) };
+}
+const todaQuestao = (x, depois) => questaoAgenda(x, depois) || questaoCancelar(x, depois) || questao(x, depois);
 const avisoTexto = (v) => (v.tipo === 'sumiu' ? `Foi apagado na agenda ${CALENDARIOS[v.cal]}` : `Mudou na agenda ${CALENDARIOS[v.cal]}`);
 // O que foi mexido direto no Google: o app pergunta e não recria sozinho.
 function questaoAgenda(x, depois) {
@@ -131,6 +158,11 @@ function questao(x, depois) {
   const p = pergunta(x, hoje());
   if (!p) return null;
   const enviar = async (v) => {
+    if (p.campo === 'dividir' && v === 'sim') {
+      const novos = await gravar(() => banco.dividir(x.id, p.lista.map((t) => ({ ...entender(t, hoje(), agora()), frase: t, ia: 'fila', categoria: x.categoria || null }))));
+      if (novos) { avisar(`Separei em ${novos.length} itens`); depois({ ...x, estado: 'excluido', dividir: null, falta: [] }); }
+      return;
+    }
     const novo = await gravar(() => banco.alterar(x.id, (a) => { const m = responder(a, p.campo, v, hoje()); return { ...m, fixos: fixar(a, Object.keys(m).filter((k) => k !== 'falta' && k !== 'opcoes')) }; }, comResumo));
     if (novo) depois(novo);
   };
@@ -147,6 +179,7 @@ function questao(x, depois) {
     caixa.replaceChildren(el('div', { class: 'outro' }, campo, bt('Confirmar', 'ambar', ok)));
     campo.focus();
   }));
+  if (p.lista) caixa.append(el('ul', { class: 'partes' }, p.lista.map((t) => { const e = entender(t, hoje(), agora()); return el('li', {}, e.titulo, e.data || e.hora ? el('span', {}, `, ${minuscula(quandoTexto(e))}`) : null); })));
   caixa.append(el('div', { class: `opcoes${p.varios ? ' dias' : ''}` }, opcoes));
   return { texto: p.texto, caixa };
 }
@@ -168,7 +201,7 @@ function telaNovo() {
     const texto = campo.value.trim().replace(/\s+/g, ' ');
     if (!texto) { andamento.textContent = 'Escreva ou fale algo antes de salvar.'; return; }
     salvar.disabled = true;
-    const novo = await gravar(() => banco.criar({ ...entender(texto, hoje(), agora()), frase: texto }, 'Criado'));
+    const novo = await gravar(() => { const parecido = parecidos(texto, itens).map((x) => x.id); return banco.criar({ ...entender(texto, hoje(), agora()), frase: texto, ia: 'fila', ...(parecido.length ? { cancelar: parecido } : {}) }, 'Criado'); });
     salvar.disabled = false;
     if (!novo) return;
     campo.value = ''; rascunho.gravar('');
@@ -176,15 +209,16 @@ function telaNovo() {
     navigator.storage?.persist?.().catch(() => {});
     pintar(novo.id);
   }, { style: 'margin-top:10px' });
-  const painel = el('section', { class: 'painel' });
+  const painel = el('section', { class: 'painel chega' });
   function pintar(primeiro) {
-    const l = abertos(itens).filter((x) => pergunta(x, hoje())).sort((a, b) => (b.id === primeiro) - (a.id === primeiro) || b.criado_em - a.criado_em);
+    const l = abertos(itens).filter(esperaVoce).sort((a, b) => (b.id === primeiro) - (a.id === primeiro) || b.criado_em - a.criado_em);
     const novos = itens.filter((x) => x.estado === 'aberto').sort((a, b) => b.criado_em - a.criado_em).slice(0, 3);
     if (l.length) {
-      painel.replaceChildren(el('h2', {}, 'Só falta um toque'), el('p', { class: 'apoio', style: 'margin:4px 0 14px;font-size:15px' }, 'Já estão salvos. Responda para completar.'), ...l.map((x) => { const q = questao(x, (n) => { avisar(pergunta(n, hoje()) ? 'Anotado. Falta mais uma resposta.' : `Pronto: ${n.titulo}, ${minuscula(quandoTexto(n))}`); pintar(n.id); }); return el('div', { class: 'questao' }, el('a', { href: `#/item/${x.id}` }, duasLinhas(`${x.titulo}${x.data || x.hora ? `, ${minuscula(quandoTexto(x))}` : ''}`, q.texto)), q.caixa); }));
+      painel.replaceChildren(el('h2', {}, 'Só falta um toque'), el('p', { class: 'apoio', style: 'margin:4px 0 14px;font-size:15px' }, 'Já estão salvos. Responda para completar.'), ...l.map((x) => { const q = todaQuestao(x, (n) => { if (!n || n.estado !== 'aberto') { pintar(); return; } avisar(esperaVoce(n) ? 'Anotado. Falta mais uma resposta.' : `Pronto: ${n.titulo}, ${minuscula(quandoTexto(n))}`); pintar(n.id); }); return el('div', { class: 'questao' }, el('a', { href: `#/item/${x.id}` }, duasLinhas(`${x.titulo}${x.data || x.hora ? `, ${minuscula(quandoTexto(x))}` : ''}`, q.texto)), q.caixa); }));
     } else painel.replaceChildren(el('h2', { style: 'margin-bottom:6px' }, novos.length ? 'Últimos registros' : 'Exemplos'), ...(novos.length ? novos.map((x) => linhaItem(x, esperaVoce(x))) : ['Dentista dia 10 às 15h, uma hora', 'Comprar pão amanhã', 'Tirar o lixo toda terça e quinta'].map((t) => el('p', { class: 'apoio', style: 'padding:8px 0;font-size:15px' }, t))));
   }
   pintar();
+  painel.addEventListener('chegou', () => pintar()); // resposta da IA ou da agenda, sem mexer no que você escreve
   return el('div', { style: 'display:contents' }, topo('Novo registro'), el('section', { style: 'padding:4px 20px 22px' }, el('label', { for: 'texto', style: 'margin:0 0 8px' }, 'Fale ou digite'), campo, andamento, mic, salvar), painel);
 }
 
@@ -203,7 +237,7 @@ async function secaoVersoes(id, todas = false) {
     const ok = await gravar(() => banco.alterar(id, () => ({ andamento: null, depende_de: null, etapas: null, duvidas: null, ...v.item, ...(v.item.estado === 'excluido' ? { estado: 'aberto' } : {}) }), `Voltou para a versão ${v.versao}`));
     if (ok) { avisar('Restaurado. A versão anterior continua na lista.'); desenhar(); }
   };
-  const caixa = el('div', { 'data-total': l.length }, el('div', { class: 'versoes' }, rio, vs.map((v, i) => el('div', { class: 'linha versao' }, duasLinhas(v.resumo, `${momento(v.em)}, ${{ 'o app': 'pelo app', 'a agenda': 'pela agenda' }[v.por] || `por ${v.por}`}${i ? '' : '. Versão atual'}`), i > 0 && bt('Restaurar', '', () => restaurar(v), { style: 'padding:0 12px', 'aria-label': `Restaurar versão ${v.versao}` })))));
+  const caixa = el('div', { 'data-total': l.length }, el('div', { class: 'versoes' }, rio, vs.map((v, i) => el('div', { class: 'linha versao' }, duasLinhas(v.resumo, `${momento(v.em)}, ${{ 'o app': 'pelo app', 'a agenda': 'pela agenda', 'a IA': 'pela IA' }[v.por] || `por ${v.por}`}${i ? '' : '. Versão atual'}`), i > 0 && bt('Restaurar', '', () => restaurar(v), { style: 'padding:0 12px', 'aria-label': `Restaurar versão ${v.versao}` })))));
   if (vs.length < l.length) caixa.append(bt(`Ver as outras ${l.length - vs.length}`, 'largo', async () => caixa.replaceChildren(...(await secaoVersoes(id, true)).childNodes), { style: 'margin-top:8px' }));
   return caixa;
 }
@@ -236,7 +270,7 @@ async function telaItem(id) {
   const x = itens.find((i) => i.id === id);
   if (!x) return el('div', { style: 'display:contents' }, topo('Item não encontrado', null, origem), el('p', { class: 'bloco apoio' }, 'Ele pode ter sido apagado.'));
   let versoes = await secaoVersoes(id);
-  const aberto = x.estado === 'aberto', q = aberto && (questaoAgenda(x, () => desenhar()) || questao(x, () => desenhar())), preso = aberto && trava(x, itens);
+  const aberto = x.estado === 'aberto', q = aberto && todaQuestao(x, () => (itens.find((i) => i.id === id)?.estado === 'excluido' ? ir(origem) : desenhar())), preso = aberto && trava(x, itens);
   const linha = (a, b) => b && el('div', {}, el('dt', {}, a), el('dd', {}, b));
   const bate = conflitos(comAgenda()).filter((p) => p.some((i) => i.id === id)).map(([a, b]) => { const o = a.id === id ? b : a; return el('div', { class: 'bate-aviso linha' }, duasLinhas(`Bate com ${o.titulo}`, `${dataCurta(o.data)}, às ${o.hora}`), linkBt('Resolver', 'coral', `#/conflito/${a.id}/${b.id}`)); });
   const refazerVersoes = async () => { const nova = await secaoVersoes(id); versoes.replaceWith(nova); versoes = nova; };
@@ -257,7 +291,7 @@ async function telaItem(id) {
   return el('div', { style: 'display:contents' }, topo(x.titulo, `${x.tipo ? TIPOS[x.tipo] : 'Registro'}, ${aberto ? ANDAMENTO[andamento(x)].toLowerCase() : ESTADO[x.estado]}`, origem),
     bate,
     q && el('section', { class: 'bloco', style: 'padding-top:4px' }, el('h2', {}, q.texto), q.caixa),
-    el('dl', { style: 'margin:6px 20px 0' }, linha('Quando', quandoTexto(x, true)), !x.hora || x.duracao_min ? null : linha('Duração', 'A definir'), linha('Prioridade', x.prioridade ? PRIORIDADES[x.prioridade] : 'Não definida'), linha('Categoria', x.categoria || 'Aguardando categoria'), linha('Está com', QUEM[x.responsavel]), x.tipo === 'compromisso' && linha('Agenda', x.agenda ? AGENDAS[x.agenda] : 'Não enviado'), linha('Repete', repeteTexto(x.recorrencia)), preso && linha('Depende de', el('a', { href: `#/item/${preso.id}` }, preso.titulo)), x.valor !== null && x.valor !== undefined && linha('Valor', dinheiro(x.valor))),
+    el('dl', { style: 'margin:6px 20px 0' }, linha('Quando', quandoTexto(x, true)), !x.hora || x.duracao_min ? null : linha('Duração', 'A definir'), linha('Prioridade', x.prioridade ? PRIORIDADES[x.prioridade] : 'Não definida'), linha('Categoria', x.categoria ? `${x.categoria}${daIA(x, 'categoria') ? ', pela IA' : ''}` : x.ia === 'fila' && nuvem.ate && iaLigada() ? 'A IA vai sugerir' : 'Aguardando categoria'), linha('Está com', QUEM[x.responsavel]), x.tipo === 'compromisso' && linha('Agenda', x.agenda ? AGENDAS[x.agenda] : 'Não enviado'), linha('Repete', repeteTexto(x.recorrencia)), preso && linha('Depende de', el('a', { href: `#/item/${preso.id}` }, preso.titulo)), x.valor !== null && x.valor !== undefined && linha('Valor', dinheiro(x.valor))),
     el('section', { class: 'bloco', style: 'padding-top:16px;padding-bottom:0' }, el('h2', { style: 'font-size:16px;margin-bottom:4px' }, 'Por que está assim'), el('p', { style: 'color:var(--apoio)' }, [...(x.fixos?.length ? ['Você ajustou este item à mão.'] : x.motivos || []), x.frase && `Seu registro: "${x.frase}"`].filter(Boolean).join(' '))),
     el('div', { class: 'lado', style: 'padding:18px 20px 8px' }, aberto ? [bt('Concluir', 'ambar', concluir, { style: 'min-height:50px' }), linkBt('Editar', '', `#/editar/${id}`)] : bt(x.estado === 'concluido' ? 'Reabrir' : 'Recuperar', 'ambar', () => estado({ estado: 'aberto', concluido_em: null }, x.estado === 'concluido' ? 'Reaberto' : 'Recuperado', 'Voltou para a lista'), { style: 'min-height:50px' })),
     colunas, etapas,
@@ -304,6 +338,9 @@ function telaEditar(id) {
       if (b.tipo === 'compromisso' && !b.agenda && !falta.includes('agenda')) falta.push('agenda');
       return { ...b, falta, fixos: fixar(a, mudou) };
     }, comResumo));
+    // O que a IA viu e você mudou vira material para o aprendizado de domingo.
+    const frase = x.frase || x.titulo, correcoes = ok && x.ia === 'feita' ? ['categoria', 'tipo'].filter((k) => !igual(ok[k], x[k]) && (k === 'categoria' || ok[k] !== 'compromisso')).map((campo) => ({ id, frase, campo, de: x[campo] || null, para: ok[campo] || null, em: Date.now() })) : [];
+    if (correcoes.length) await configurar('correcoes', (c = []) => [...c.filter((a) => !(a.id === id && correcoes.some((b) => b.campo === a.campo))), ...correcoes].slice(-50));
     if (ok) { avisar('Alterações salvas'); ir(`#/item/${id}`); }
     return undefined;
   } },
@@ -340,13 +377,43 @@ function secaoNuvem() {
     if (!await confirmar('Desconectar o Google?', 'O envio ao Drive, as cópias diárias e a agenda param. O que já está no Google e neste iPhone continua lá.', 'Desconectar')) return;
     try { await sair(); avisar('Google desconectado'); } catch { avisar('Não consegui desconectar. Tente de novo com internet.'); }
   };
-  const ultima = (o) => nuvem.revisoes.find((r) => r.origem === o), conf = (titulo, o) => { const r = ultima(o); return r && el('div', { class: 'item' }, duasLinhas(titulo, `${momento(Date.parse(r.inicio))}, ${r.ok ? 'tudo certo' : `falhou: ${r.erro}`}`)); };
+  const ultima = (o) => nuvem.revisoes.find((r) => r.origem === o), conf = (titulo, o) => { const r = ultima(o); return r && el('div', { class: 'item' }, duasLinhas(titulo, `${momento(Date.parse(r.inicio))}, ${r.ok ? `tudo certo${r.tratados ? `, ${r.tratados} pela IA` : ''}` : `falhou: ${r.erro}`}`)); };
   return el('div', {},
     el('section', { class: 'bloco' }, el('h2', {}, 'Google'), el('div', { class: 'item' }, duasLinhas(...texto), fora ? linkBt('Entrar', 'ambar', '/google/entrar') : bt('Enviar agora', '', () => sincronizar(), { disabled: s === 'enviando' })),
       !fora && el('div', { class: 'item' }, duasLinhas('Agenda pessoal e Family', nuvem.agendaErro ? `Não conferi: ${nuvem.agendaErro}. Tento de novo sozinho` : nuvem.agendaAte ? `Conferida ${minuscula(momento(nuvem.agendaAte))}` : 'Ainda não conferida')),
       !fora && el('div', { class: 'item' }, duasLinhas('Pasta Niloflow', 'O arquivo não tem senha própria: vale a da sua conta'), bt('Desconectar', '', desligar))),
+    !fora && secaoIA(),
     !fora && el('section', { class: 'bloco' }, el('h2', {}, 'Cópias de segurança'), el('div', { class: 'item' }, duasLinhas(nuvem.copias.length === 1 ? '1 cópia no Drive' : `${nuvem.copias.length} cópias no Drive`, nuvem.copia && !nuvem.copia.ok ? `A última tentativa falhou: ${nuvem.copia.erro}` : nuvem.copias.length ? `A mais nova é de ${minuscula(dataCurta(nuvem.copias[0].dia))}. Uma por dia, às 23:55` : 'A primeira sai depois do próximo envio'), nuvem.copias.length > 0 && linkBt('Restaurar', '', '#/copias'))),
     !fora && nuvem.revisoes.length > 0 && el('section', { class: 'bloco' }, el('h2', {}, 'Conferências com o app fechado'), conf('Todo dia às 23:55', '23:55'), conf('A cada 3 horas', 'a cada 3 h')));
+}
+
+function secaoIA() {
+  const fila = itens.filter((x) => x.estado === 'aberto' && x.ia === 'fila').length, ligada = iaLigada(), espera = nuvem.ia.volta > Date.now();
+  const texto = !ligada ? 'Nenhum texto é enviado' : !nuvem.ate ? 'Começa depois que você conectar ao Google' : espera && nuvem.ia.erro === 'cota' ? `A cota grátis acabou. Volta ${hoje(nuvem.ia.volta) === hoje() ? '' : 'amanhã '}às ${agora(nuvem.ia.volta)}${fila ? `, ${fila} na fila` : ''}` : espera ? `${nuvem.ia.erro}. Tento de novo em alguns minutos` : fila ? `${fila} ${fila === 1 ? 'registro' : 'registros'} na fila` : 'Tudo conferido';
+  const nomes = conf('pessoas', []).length, regras = conf('regras', []).length, novas = conf('propostas', []).length;
+  return el('section', { class: 'bloco' }, el('h2', {}, 'IA'),
+    el('div', { class: 'item' }, duasLinhas(ligada ? 'Gemma, ligada' : 'Desligada', texto), bt(ligada ? 'Desligar' : 'Ligar', '', async () => { await configurar('ia', () => !ligada); avisar(ligada ? 'IA desligada' : 'IA ligada'); desenhar(); })),
+    el('div', { class: 'item' }, duasLinhas(nomes ? `${nomes} ${nomes === 1 ? 'nome escondido' : 'nomes escondidos'}` : 'Nenhum nome na lista', 'A IA recebe "Pessoa 1" no lugar deles'), linkBt('Editar', '', '#/nomes')),
+    el('div', { class: 'item' }, duasLinhas(regras === 1 ? '1 regra aprovada' : `${regras} regras aprovadas`, novas ? (novas === 1 ? '1 esperando você' : `${novas} esperando você`) : 'Aprendizado todo domingo às 23:55'), linkBt('Ver regras', '', '#/regras')));
+}
+function telaNomes() {
+  const campo = el('textarea', { id: 'nomes', rows: 8, maxlength: 3000, autocapitalize: 'words' });
+  campo.value = conf('pessoas', []).join('\n');
+  return el('div', { style: 'display:contents' }, topo('Nomes escondidos', 'Ficam só no iPhone e no seu Drive', '#/ajustes'), el('section', { class: 'bloco' }, el('label', { for: 'nomes', style: 'margin-top:0' }, 'Um nome por linha'), campo, el('p', { class: 'apoio', style: 'margin:10px 0 16px;font-size:15px' }, 'Coloque também apelidos. O app já esconde sozinho palavras com letra maiúscula no meio da frase, mas a lista pega os nomes ditados em minúscula.'),
+    bt('Salvar nomes', 'ambar largo', async () => { const l = [...new Set(campo.value.split('\n').map((t) => t.trim().replace(/\s+/g, ' ').slice(0, 100)).filter(Boolean))].slice(0, 100); await configurar('pessoas', () => l); avisar(l.length === 1 ? '1 nome salvo' : `${l.length} nomes salvos`); ir('#/ajustes'); })));
+}
+function telaRegras() {
+  const regras = conf('regras', []), propostas = conf('propostas', []);
+  const tirar = (p) => configurar('propostas', (l = []) => l.filter((x) => textoRegra(x) !== textoRegra(p)));
+  const responder1 = async (p, sim) => { await configurar(sim ? 'regras' : 'negadas', (l = []) => [...l.filter((t) => t !== textoRegra(p)), textoRegra(p)].slice(-60)); await tirar(p); avisar(sim ? 'Regra aprovada' : 'Certo, não vale'); desenhar(); };
+  return el('div', { style: 'display:contents' }, topo('Regras da IA', 'Só valem as que você aprovou', '#/ajustes'),
+    propostas.length > 0 && el('section', { class: 'bloco' }, el('h2', {}, 'Para aprovar'), propostas.map((p) => el('div', { class: 'questao', style: 'margin-top:10px' }, el('div', { class: 'forte' }, textoRegra(p)), el('div', { class: 'lado', style: 'margin-top:10px' }, bt('Aprovar', 'ambar', () => responder1(p, true)), bt('Não vale', '', () => responder1(p, false)))))),
+    el('section', { class: 'bloco' }, el('h2', {}, 'Aprovadas'), regras.length ? regras.map((t) => el('div', { class: 'item' }, duasLinhas(t), bt('Tirar', '', async () => { await configurar('regras', (l = []) => l.filter((x) => x !== t)); avisar('Regra tirada'); desenhar(); }))) : el('p', { class: 'apoio', style: 'margin-top:6px;font-size:15px' }, 'Nenhuma ainda. No domingo à noite, a IA olha o que você corrigiu na semana e propõe até 3.')));
+}
+function telaAssunto(nome = '') {
+  let t = ''; try { t = decodeURIComponent(nome); } catch { /* endereço estragado */ }
+  const s = novasCategorias().find((x) => x.nome === t);
+  return el('div', { style: 'display:contents' }, topo(s ? s.nome : 'Sugestão', s ? `${s.itens.length} itens sem categoria` : null, '#/quadro'), s ? [el('section', { class: 'bloco' }, s.itens.map((x) => linhaItem(x))), el('div', { class: 'lado', style: 'padding:14px 20px' }, bt('Aprovar', 'ambar', async () => { await aprovarCategoria(s); ir('#/quadro'); }), bt('Não criar', '', async () => { await recusarCategoria(s); ir('#/quadro'); }))] : el('p', { class: 'bloco apoio' }, 'Esta sugestão já foi respondida.'));
 }
 
 async function telaCopias() {
@@ -409,7 +476,7 @@ async function telaAjustes(aviso) {
     el('section', { class: 'bloco' }, el('h2', {}, 'App'), el('div', { class: 'item' }, duasLinhas(`Versão ${VERSAO}`, navigator.serviceWorker?.controller ? 'Pronto para usar sem internet' : 'Preparando o uso sem internet'))));
 }
 
-const ROTAS = { '': telaInicio, novo: telaNovo, lista: telaLista, item: telaItem, editar: telaEditar, conflito: telaConflito, ajustes: telaAjustes, copias: telaCopias, quadro: () => telaQuadro(itens, esperaVoce), busca: () => telaBusca(() => itens), historico: () => telaHistorico(itens), arquivo: (mes) => telaArquivo(itens, mes) };
+const ROTAS = { '': telaInicio, novo: telaNovo, lista: telaLista, item: telaItem, editar: telaEditar, conflito: telaConflito, ajustes: telaAjustes, copias: telaCopias, nomes: telaNomes, regras: telaRegras, assunto: telaAssunto, quadro: () => telaQuadro(itens, esperaVoce, novasCategorias().map(cartaoCategoria)), busca: () => telaBusca(() => itens), historico: () => telaHistorico(itens), arquivo: (mes) => telaArquivo(itens, mes) };
 let desenho = 0, aberto = false;
 const guardarOrigem = () => { if (!/^#\/(item|editar|conflito)\//.test(location.hash)) origem = location.hash || '#/'; };
 guardarOrigem();
@@ -462,7 +529,8 @@ try {
   ligar(async (trouxe) => {
     if (trouxe) itens = await banco.todos();
     if (nuvem.novidade) { avisar(nuvem.novidade); nuvem.novidade = ''; }
-    const rota = location.hash.split('/')[1] || '', escrevendo = ['novo', 'editar', 'busca'].includes(rota) || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName) || dialogo.open;
+    const rota = location.hash.split('/')[1] || '', escrevendo = ['novo', 'editar', 'busca', 'nomes'].includes(rota) || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName) || dialogo.open;
+    if (trouxe) tela.querySelector('.chega')?.dispatchEvent(new Event('chegou'));
     const s = tela.querySelector('.secao-nuvem'), t = tela.querySelector('.nuvem');
     if (s) { s.replaceChildren(secaoNuvem()); const o = tela.querySelector('.onde .apoio'); if (o) o.textContent = ondeEstao(); }
     if (t) t.textContent = textoNuvem();

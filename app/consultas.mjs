@@ -10,7 +10,7 @@ const mesTexto = (m, h) => { const n = MESES[Number(m.slice(5)) - 1]; return `${
 // Lembram a escolha enquanto o app está aberto, para você voltar de um item para o mesmo lugar.
 let catAtual, rolagem = 0, termo = '', semanaAtual = null;
 
-export function telaQuadro(itens, espera) {
+export function telaQuadro(itens, espera, sugestoes = []) {
   const cats = categorias(itens), n = cats.filter(([c]) => c).length;
   if (!cats.length) return tela(topo('Quadro', 'Nenhum item a fazer'), el('p', { class: 'bloco apoio', style: 'font-size:16px' }, 'Crie um registro e ele aparece aqui.'));
   if (!cats.some(([c]) => c === catAtual)) { catAtual = cats[0][0]; rolagem = 0; }
@@ -31,7 +31,7 @@ export function telaQuadro(itens, espera) {
   pintar();
   requestAnimationFrame(() => { quadro.scrollLeft = rolagem; fichas.querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); });
   return tela(topo('Quadro', n === 0 ? 'Nenhuma categoria ainda' : n === 1 ? '1 categoria' : `${n} categorias`), fichas, quadro,
-    el('p', { class: 'apoio', style: 'margin:14px 20px 40px;font-size:15px' }, 'Deslize para ver Fazendo e Esperando resposta. Para mudar de coluna, abra o item.'));
+    el('p', { class: 'apoio', style: 'margin:14px 20px 20px;font-size:15px' }, 'Deslize para ver Fazendo e Esperando resposta. Para mudar de coluna, abra o item.'), sugestoes);
 }
 
 // Recebe uma função, para buscar sempre na lista do momento.
